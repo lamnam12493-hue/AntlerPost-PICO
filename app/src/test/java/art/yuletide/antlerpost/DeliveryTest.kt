@@ -149,7 +149,7 @@ class DeliveryTest {
         }
         assertEquals(order,seen)
         assertEquals((0..7).toSet(),audible)
-        assertEquals(setOf(67,69,71,72,74,76,77),jumps)
+        assertEquals(setOf(67,69,71,72,74,76,77,79,81,83,84),jumps)
         assertTrue(p.toys.any{it.id.startsWith("railGem")&&it.shown})
         p.reset()
         assertFalse(p.toys.any{it.shown && listOf("railGem","railWing","verse","round","vault","melody").any{label ->it.id.startsWith(label)}})

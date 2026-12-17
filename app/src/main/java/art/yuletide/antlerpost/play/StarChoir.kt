@@ -6,6 +6,7 @@ import kotlin.math.*
  * across the two antlers can play a small call and response. The same eight
  * strings draw the star tree at the end of the performed score. */
 class StarChoir(private val post:Post) {
+    private val concert=SnowConcert(post)
     private val lines=List(8){post.item("musicString$it","auraDuet$it")}
     private val beads=List(8){post.item("skyChime$it","auraThread$it")}
     private val flake=post.item("snowDuet")
@@ -170,6 +171,9 @@ class StarChoir(private val post:Post) {
         for(i in 0..7){lines[i].shown=false;beads[i].shown=false}
         flake.shown=false;crown.shown=false;dust.shown=false
         for(b in boughs)b.shown=false
-        if(post.inConcert&&post.songTime>=Town.cueAt(5))coda() else together()
+        concert.paint()
+        if(post.inConcert && post.songTime>=Town.cueAt(4)){
+            if(post.finale==Finale.HEARTH && post.songTime>=Town.cueAt(5))coda()
+        }else together()
     }
 }

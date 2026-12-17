@@ -31,13 +31,14 @@ import kotlinx.coroutines.withContext
 import kotlin.math.*
 
 private class Street(private val mesh:Map<String,MeshResource>,val music:SpatialScore,private val debug:Boolean,
-                     private val arrival:Arrival?, private val desk:Desk, private val openDesk:()->Unit) {
+                     private val arrival:Arrival?, private val desk:Desk, private val album:android.content.SharedPreferences, private val openDesk:()->Unit) {
     val root=Entity()
     private val scene=Entity()
     private val valley=Entity()
     private val movingRoot=valley.pose()
     private var carriage=Z
-    private val game=Post(music::cue)
+    private var saved=album.getInt("stamps",0) and Finale.ALL
+    private val game=Post(music::cue).apply { restoreStamps(saved) }
     private val hands=DeliveryHands(game)
     private val paint=enamel()
     private val halo=Mist(false)
@@ -162,6 +163,11 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         hands.sample(fingers(h.left),fingers(h.right),dt)
         game.update(if(game.inConcert)music.animationStep(game.songTime,dt) else dt)
         desk.sync(game,dt)?.let { if(debug)Log.i("AntlerPost","Desk delivered $it") }
+        if(saved!=game.stamps){
+            saved=game.stamps
+            album.edit().putInt("stamps",saved).apply()
+            if(debug)Log.i("AntlerPost","Album bits="+saved)
+        }
         if(carriage!=game.ride.origin){
             carriage=game.ride.origin
             movingRoot.position=(carriage*(-Town.WORLD)).pico()
@@ -245,7 +251,7 @@ internal fun HomeStage(desk:Desk){
         }
         if(debug)Log.i("AntlerPost","Native meshes ready in "+(android.os.SystemClock.elapsedRealtime()-stamp)+" ms")
         val music=SpatialScore(bank,debug)
-        val street=Street(shapes,music,debug,arrival,desk){ nav.openWindowContainer(Desk.MAIL,"mail") }
+        val street=Street(shapes,music,debug,arrival,desk,app.getSharedPreferences("postmarks",0)){ nav.openWindowContainer(Desk.MAIL,"mail") }
         content.addEntity(street.root)
         music.start()
         stage=street

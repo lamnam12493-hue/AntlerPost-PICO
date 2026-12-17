@@ -33,7 +33,8 @@ class Parade(private val post:Post){
             return
         }
         val t=post.songTime
-        val u=(t/(Town.END+1.25)).unit()
+        val finish=if(post.finale==Finale.HEARTH)Town.END+1.25 else Town.cueAt(4)+.097
+        val u=(t/finish).unit()
         val gait=2*PI*t/(Town.TICK*1.621)
         val yaw=-.274*cos(PI*u)
         val pitch=.121*cos(PI*5*u)

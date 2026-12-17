@@ -13,9 +13,10 @@ class ConcertTest {
     private fun load()=Take.ids.associateWith { key->Take.pcm(File(source,"$key.wav").readBytes()) }
     @Test fun completeBankWithRealAudioAndTimeAlignedLights(){
         val all=load()
-        assertEquals(173,all.size)
+        assertEquals(309,all.size)
         for((name,clip) in all){
             val track=when{
+                name in AltMusic.envelopes -> AltMusic.envelopes.getValue(name)
                 name.startsWith("voice")->Resonance.voice[name[5].digitToInt()][name.last().digitToInt()]
                 name.startsWith("echo")->Resonance.echo[name[4].digitToInt()][name.last().digitToInt()]
                 name.startsWith("band")->Resonance.band[name.last().digitToInt()]

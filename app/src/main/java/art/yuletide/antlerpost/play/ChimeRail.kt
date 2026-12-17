@@ -43,10 +43,16 @@ class ChimeRail(private val post:Post) {
     fun pluck(i:Int):Boolean {
         if(!canPlay(i)||since(i)<.231)return false
         val j=if(post.inConcert||post.lastNote<1.71)post.measure.coerceIn(0,7) else 0
-        val m=if(j==6&&post.lastNote>Town.TICK)3 else j
+        val m=when{
+            j==6&&post.lastNote>Town.TICK -> 3
+            post.inConcert&&post.finale==Finale.AURORA&&j==4 -> 5
+            post.inConcert&&post.finale==Finale.AURORA&&j==5 -> 1
+            else -> j
+        }
         val pitch=mode[m][welcome[i]]
         speed[i]=2.0.pow((pitch-72)/12.0)
         post.sound("railkey$i",home(i),if(post.inConcert||post.lastNote<1.435).447 else .827,speed[i])
+        post.signature.plucked(i)
         post.choir.strike(i,pitch)
         last=i;contacts[i]=post.time
         return true

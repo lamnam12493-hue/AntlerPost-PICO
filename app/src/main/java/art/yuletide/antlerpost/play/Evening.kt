@@ -15,9 +15,13 @@ class Evening(private val post:Post,private val dome:Toy){
         val warm=post.order.size/8.0
         dome.pose(Z,spin(y=.103*sin(t*.258)+.051*sin(t*.073),z=.009*sin(t*.421)))
         wind.pose(V(.0,.017+.041*sin(t*.316),.0),spin(y=.176*sin(.171*t)))
-        val rise=if(post.inConcert) .07*beat else .0
-        curtains.pose3(V(.0,.491*sin(.314*t)+.331*warm+rise,.0),
-            spin(y=.12*sin(.211*t)+.079*sin(.429*t),z=.029*cos(.34*t)),V(1.0,.946+.022*sin(.607*t)+.108*warm,1.0))
+        val intro=if(post.inConcert && post.finale!=Finale.HEARTH)
+            smooth((post.songTime-5.37)/.69)*(1-smooth((post.songTime-11.37)/1.56)) else .0
+        val rise=(if(post.inConcert) .07*beat else .0)+.59*intro
+        // Inset the entire curtain, preserving angular size even at its highest swell.
+        val inset=.836
+        curtains.pose3(V(.0,.491*sin(.314*t)+.331*warm+rise,.0)*inset,
+            spin(y=.12*sin(.211*t)+.079*sin(.429*t),z=.029*cos(.34*t)),V(1.0,.946+.022*sin(.607*t)+.108*warm,1.0)*inset)
         for(i in woods.indices)woods[i].shown=post.order.size>=2*(i+1)
         for(i in flurries.indices){
             val fall=(t*(.1034+i*.0369)+i*.321)%1.88

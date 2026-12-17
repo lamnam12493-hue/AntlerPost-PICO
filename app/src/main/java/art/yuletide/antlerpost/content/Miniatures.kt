@@ -162,6 +162,11 @@ internal class Postmark(container:Entity){
     private val stories=listOf("松树抖落了金铃铛","咕咕鸟出来报时啦","雪人戴上了礼物帽","礼盒跳起了冰上舞","刺猬号冒出爱心蒸汽","星星划过了小镇","屋檐上的雪滑下来啦","邮差飞帽敬了个礼","雪兔蹦出了一串爱心","小狐狸追着毛线转了个圈","驯鹿跳起来摇响颈铃","白熊举起灯笼鞠了个躬","知更鸟在空中唱和")
     private fun hint(p:Post):String {
         val n=p.order.size
+        if(p.signature.age<1.737&&!p.inConcert && (p.phase==Phase.READY || p.phase==Phase.TREE || p.phase==Phase.GIFT)){
+            val count=p.signature.size
+            if(count==4)return if(p.phase==Phase.TREE)"四声已记下，点树听回声" else "四声已记下，曲尾听回声"
+            if(count>0 && (!p.choir.paired || p.signature.age<.61))return "鹿角回声  "+count+"/4  ·  再拨"+(4-count)+"下"
+        }
         if(p.choir.paired&&p.choir.pairAge>.47&&!p.inConcert&&(p.phase==Phase.READY||p.phase==Phase.TREE||p.phase==Phase.GIFT)){
             return "两扇窗的和弦，结成了一朵雪花"
         }
@@ -184,28 +189,34 @@ internal class Postmark(container:Entity){
             }
             Phase.THANKS -> "全镇的回礼飞来啦"
             Phase.GIFT -> "捏住蝴蝶结，拉开回礼"
-            Phase.OPEN -> "八扇窗，一首圣诞歌"
+            Phase.OPEN -> "最后一份，藏着哪枚邮戳？"
             Phase.TREE -> when {
                 p.held.isNotEmpty() -> "松手，把树留在这里"
-                p.inConcert&&p.songTime>9.82 -> "圣诞快乐"
+                p.inConcert&&p.signature.reply.isNotEmpty()&&p.songTime>=Signature.START -> "听，这是你拨的四下"
+                p.inConcert&&p.songTime>=Town.cueAt(7) -> "终曲  ·  "+p.finale.title
+                p.inConcert&&p.songTime>=Town.cueAt(4) -> p.finale.title+"  ·  "+instruments[p.singer]
                 p.inConcert||p.lastNote<1.53 -> names[p.singer]+"  ·  "+instruments[p.singer]
-                p.songTime in 19.0..24.0 -> "回头点一封信，重听它的小节"
-                else -> "拖树摆放，点树重听，碰鼻子重玩"
+                (p.songTime.toInt()-13)%13 < 6 -> if(p.stampCount<3)
+                    "邮戳 "+p.stampCount+"/3  ·  打开回信柜重寄三份" else "邮戳集齐  ·  回信柜可换曲"
+                (p.songTime.toInt()-13)%13 < 10 -> "点树重听，碰鼻子从头再来"
+                else -> "拨四下鹿角，点树听回声"
             }
             else->when{
                 p.lastHit>=8 && (p.phase==Phase.LAND||p.age<1.48)->stories[Town.extra(p.lastHit)]
                 p.singer>=0&&p.lastNote<1.79->names[p.singer]+"  ·  "+instruments[p.singer]
+                n==7 -> "最后一份  ·  "+names[p.reserved]
+                n in 5..6 && p.age<6.5 -> "点红礼盒，留「"+Finale.forHouse(p.reserved).emblem+"」压轴"
                 n>1&&n%2==0&&p.age in 1.12..5.2 &&p.lastHit<8 -> "两边各拨一下，召来星光雪花"
-                n>0&&p.age in 1.12..5.2 &&p.lastHit<8 -> "拨一拨鹿角旁的小礼物，听谁回应"
-                n>0&&p.age in 5.2..8.9 -> "回头看看，信柜里多了回信"
+                n>0&&p.age in 1.12..5.2 &&p.lastHit<8 -> "拨四下鹿角，曲尾听回声"
+                n>0&&p.age in 5.2..8.9 -> "拨四下鹿角，让小镇记住节奏"
                 n==0||p.age>9 -> when((p.age/4.6).toInt()%5) {
-                    0 ->"捏住礼盒往下拉，松手送礼"
-                    1 ->"轻拉投前排，多拉一点投后排"
-                    2 -> "点两旁的铃，向外拉铃换个位置"
+                    0 ->if(n==0)"点一扇窗，选谁先唱" else "点红礼盒，帮小鹿送礼"
+                    1 ->"下拉红礼盒，松手投向窗户"
+
+                    2 -> if(n==0)"第一份选领奏，最后一份换结尾" else "向外拉铃，换个位置"
                     3 -> "一只手拉礼盒，另一只手敲铃"
                     else -> "也可以点雪屋，帮小鹿送礼"
                 }
-                n==7 -> "还剩一家，找找金星星"
                 else -> "点亮了 "+n+" / 8  ·  碰亮窗重听"
             }
         }

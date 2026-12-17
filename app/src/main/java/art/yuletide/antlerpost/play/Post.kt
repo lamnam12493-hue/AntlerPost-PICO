@@ -22,7 +22,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     private val evening=Evening(this,scenery.first{it.id=="envSky"})
     private val light=List(COUNT){item("window"+it,"windows"+it,"house"+it)}
     private val cards=List(COUNT){item("replyNote$it")}
-    private val stamps=List(COUNT){item("postSeal$it","auraOrb0","replyNote$it")}
+    private val seals=List(COUNT){item("postSeal$it","auraOrb0","replyNote$it")}
     private val mug=item("cocoa","auraSteam")
     private val mailSlots=List(COUNT){V((1.5-it%4)*.20991,if(it<4).096 else -.091,.902)*.642+V(.0,.0117,.0)}
     private val arrivals=doubleArrayOf(1.73,4.43,7.152)
@@ -81,6 +81,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     private val gooseneck=item("fingerBridge")
     val ride=SnowRoute(this)
     val rail=ChimeRail(this)
+    internal val signature=Signature(this)
     val skyScore=MusicSky(this)
     val choir=StarChoir(this)
     private val railway=RailService(this)
@@ -149,17 +150,53 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     val parcelPosition get()=if(phase==Phase.GIFT||phase==Phase.OPEN||phase==Phase.TREE) bonus.p else pack.p
     val nosePosition get()=little.p+little.rot*nose.p*HAND
     val focus get()=if(phase==Phase.TREE)bonus.p+V(0.0,.107,0.0) else parcelPosition
-    val assistTarget get()=route.firstOrNull{!lit[it]}?:2
+    var stamps=0; private set
+    var finale=Finale.HEARTH; private set
+    private var previous:Finale?=null
+    var shortRound=false; private set
+    private var sealed=false
+    val stampCount get()=stamps.countOneBits()
+    fun restoreStamps(bits:Int){ stamps=bits and Finale.ALL }
+    val reserved get()=Finale.reserve(order,stamps,previous)
+    val assistTarget:Int get(){
+        val last=reserved
+        // Change the very first sound even for players who only tap the parcel.
+        if(order.isEmpty() && previous!=null){
+            val lead=when(previous){Finale.AURORA->1; Finale.TRAIN->7; else->5}
+            if(lead!=last)return lead
+        }
+        return route.firstOrNull{!lit[it]&&it!=last} ?: if(last>=0)last else 2
+    }
+    internal fun reprise():Boolean {
+        if(phase!=Phase.TREE || !atRest || order.size!=COUNT || !sealed)return false
+        val keep=Finale.retained(order)
+        reset()
+        shortRound=true
+        for(i in keep){
+            fired[i]=time-2.5
+            lit[i]=true;rail.wake(i,order.size);order.add(i)
+        }
+        railway.dispatch();lakeStart=time
+        cue("pluck",home,.6,1.17)
+        drawScene()
+        return true
+    }
+    internal fun encore():Boolean {
+        if(phase!=Phase.TREE || !atRest || order.size!=COUNT || stamps!=Finale.ALL || !sealed)return false
+        playAgain(Finale.entries[(finale.ordinal+1)%Finale.entries.size])
+        return true
+    }
     private fun cue(s:String,p:V=home,volume:Double=.75,pitch:Double=1.0)=sound(s,p,volume,pitch)
     private fun go(next:Phase){phase=next;age=0.0}
     init { drawScene() }
     fun reset(){
         cue("stop")
+        sealed=false;shortRound=false;finale=Finale.HEARTH
         treeAt=null;treePick=null;unwrap=Z;held="";lastHit=-1;singer=-1;measure=-1;lastPhrase=-8.0
         order.clear();lit.fill(false);fired.fill(-8.0);bounce.fill(-8.0);shine.fill(-8.0)
         bonusTimes.fill(-32.0);discovered.fill(false);roofIndex=-1;repeated=false
         frost=-10.0;cheer=-10.0;lastNose=-10.0;recoil=-10.0;fling=-10.0;replay=-40.0;lastBell=-1.0
-        melody=-1;ride.reset();rail.reset();skyScore.reset();choir.reset();railway.reset();charms.clear();lakeStart=-1.0;lastLockTone=-2.0
+        melody=-1;ride.reset();rail.reset();signature.clear();skyScore.reset();choir.reset();railway.reset();charms.clear();lakeStart=-1.0;lastLockTone=-2.0
         effort=0.0;draw=Z;reach=Z;target=-1;picked=-1;misses=0;sent=0
         lastStep=0;lastLock=-1;go(Phase.READY);drawScene()
     }
@@ -377,11 +414,12 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         held="";go(Phase.OPEN);cue("open",received,.67);fling=time;end=received+V(0.0,.054,0.0)
         cheer=time
     }
-    private fun playAgain(){
+    private fun playAgain(theme:Finale=Finale.forHouse(order.last())){
         if(order.size!=COUNT)return
-        melody=0;replay=time
+        melody=0;replay=time;finale=theme;sealed=false
         // The audio thread runs the complete timed score. Animation follows this same clock.
-        cue("concert"+order.joinToString(""),received,1.0);music()
+        val variant=if(theme==Finale.forHouse(order.last())) "" else "@"+theme.bit
+        cue("concert"+order.joinToString("")+variant+signature.score(),received,1.0);music()
     }
     private fun music(){
         if(melody<0)return
@@ -389,7 +427,11 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
             val at=melody++
             perform(order[at],at,true)
         }
-        if(melody==COUNT&&songTime>=Town.END+.68)melody=-1
+        if(melody==COUNT&&songTime>=Town.END+.68){
+            // Tapping the gift or skipping the concert does not earn a stamp.
+            sealed=true; stamps=stamps or finale.bit; previous=finale
+            melody=-1
+        }
     }
     fun update(seconds:Double){
         if(!seconds.isFinite()||seconds<0)return
@@ -547,6 +589,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         mug.pose3(V(.249,-.0743,.5374),spin(.0,PI,.128*sin(t*1.33)),V(.091+.017*sin(t*.747),.198+.026*cos(t*1.631),.094))
         skyScore.paint()
         choir.paint()
+        signature.paint()
         val beat=skyScore.energy
         for(i in 0 until COUNT){
             val since=t-fired[i]
@@ -561,7 +604,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
                 val rise=pop(since/.604)
                 cards[i].pose(mailSlots[i]+V(.0,.021*answer-.029*(1-rise),-.112*answer),
                     spin(-.087+.244*answer,PI-.058*sin(i*4.37),.051*sin(i*12.248)+.097*answer),rise*.642)
-                stamps[i].pose(V(.0,.0,.023),identity,.814+5.434*answer+.931*sing)
+                seals[i].pose(V(.0,.0,.023),identity,.814+5.434*answer+.931*sing)
             }else cards[i].shown=false
             val lantern=sing
             waltz[i].pose(homes[i]+V(.0,.253*Town.size(i),.146*Town.size(i)),identity,

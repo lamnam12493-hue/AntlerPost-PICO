@@ -100,6 +100,10 @@ class RailService(private val post:Post) {
                 spin(y=.174),scale,red==swapping)
             signalLight[i].pose(V(.0,.0,.005),identity,3.781+.27*excited)
         }
+        // Only one mail train. It fades out of the valley before its sky part.
+        val air=if(post.inConcert && post.finale==Finale.TRAIN)
+            smooth((post.songTime-4.04)/1.7)*(1-smooth((post.songTime-11.69)/1.36)) else .0
+        val ground=1.0-air
         val drive=s/.01914
         for(j in cars.indices){
             val p=s+delta[j]
@@ -134,11 +138,17 @@ class RailService(private val post:Post) {
                 hearts[i].pose(base+V(.049-.079*u+.019*sin(u*8.1+i),.118+.183*u,.019)*scale,spin(z=.31*cos(t*7.86+i)),scale*sin(PI*u)*(1.42-i*.141),visible(distance(t-u*1.323)))
             } else hearts[i].shown=false
         }
+        if(air>0){
+            for(car in cars){car.size=car.size*ground;car.shown=car.shown&&ground>.007}
+            for(row in wheels)for(part in row){part.size=part.size*ground;part.shown=part.shown&&ground>.007}
+            for(part in steam){part.size=part.size*ground;part.shown=part.shown&&ground>.007}
+            linkage.size=linkage.size*ground;linkage.shown=linkage.shown&&ground>.007
+        }
         // Wait for the mail carrier's arm to clear the satchel before throwing.
         val u=((at-1.973)/1.131).unit()
         val to=xyz(1.33)+V(.0,.069,.0)*scale
         val a=hand.mix(to,u)+V(.0,.748*u*(1-u),.026*sin(u*PI))
-        crossing.pose(a,spin(.016,.19,sin(u*6.283)*.459),2.02*(1-.449*u),u>.0&&u<1.0)
-        shuttle.pose(a,identity,8.1*sin(PI*u),u>.0&&u<1.0)
+        crossing.pose(a,spin(.016,.19,sin(u*6.283)*.459),2.02*(1-.449*u),u>.0&&u<1.0&&air<.12)
+        shuttle.pose(a,identity,8.1*sin(PI*u),u>.0&&u<1.0&&air<.12)
     }
 }

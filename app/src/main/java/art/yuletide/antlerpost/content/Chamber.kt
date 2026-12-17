@@ -1,5 +1,8 @@
 package art.yuletide.antlerpost.content
 
+import art.yuletide.antlerpost.play.Finale
+import art.yuletide.antlerpost.play.AltMusic
+import art.yuletide.antlerpost.play.Signature
 import art.yuletide.antlerpost.play.Town
 import art.yuletide.antlerpost.play.V
 import art.yuletide.antlerpost.play.Z
@@ -24,6 +27,7 @@ internal class Take(val rate:Int,val mono:ShortArray) {
             addAll(listOf("boop","branches","cuckoo","lock","open","pluck","poof","reply","roof","send","swoosh","starwake","pocket","skateseq","startrail","tight","train",
                 "salute","flutter","bunny","vixen","depart","mailwheel","midnight","forest","lantern","robin",
                 "glass","strings","together","iceflight","starglide","flake","twirl","bumper","stopbell","runners"))
+            addAll(AltMusic.envelopes.keys)
             for(j in 0 until Town.COUNT) {
                 add("band"+j);add("railkey"+j)
                 for(h in 0 until Town.COUNT){
@@ -63,17 +67,24 @@ internal class Chamber(private val samples:Map<String,Take>){
     fun input(c:Cue) {
         if(c.key=="stop"){instruments.clear();return}
         if(!c.key.startsWith("concert")){schedule(c);return}
-        val order=c.key.removePrefix("concert").mapNotNull { it.digitToIntOrNull() }
+        val key=c.key.removePrefix("concert").substringBefore('~')
+        val order=key.substringBefore('@').map{ it.digitToIntOrNull()?:return }
         if(order.sorted()!=(0 until Town.COUNT).toList())return
+        val ending=if('@' in key) Finale.entries.firstOrNull{ it.bit.toString()==key.substringAfter('@') }?:return
+            else Finale.forHouse(order.last())
         instruments.clear()
         for((j,h) in order.withIndex()){
+            val prefix=ending.part(j)
             val at=(Town.cueAt(j)*HZ).roundToLong()
-            schedule(Cue("voice"+h+"bar"+j,Town.mouths[h],.90),at)
-            schedule(Cue("band"+j,V(.0,.237,-1.68),.72),at)
+            schedule(Cue(prefix+"voice"+h+"bar"+j,Town.mouths[h],.90),at)
+            schedule(Cue(prefix+"band"+j,V(.0,.237,-1.68),.72),at)
             for(k in 0 until j){
                 val i=order[k]
-                schedule(Cue("echo"+i+"bar"+j,Town.mouths[i],.451),at)
+                schedule(Cue(prefix+"echo"+i+"bar"+j,Town.mouths[i],.451),at)
             }
+        }
+        for(n in Signature.parse(c.key.substringAfter('~',""))){
+            schedule(Cue("railkey"+n.house,Town.mouths[n.house],.604,n.speed),(n.start*HZ).roundToLong())
         }
     }
 

@@ -13,8 +13,7 @@ import kotlin.math.max
 
 internal fun readMusic(ctx:Context):Map<String,Take> =
     Take.ids.associateWith { name ->
-        val id=ctx.resources.getIdentifier(name,"raw",ctx.packageName)
-        check(id!=0) { "Missing sound "+name }
+        val id=musicIds.getValue(name)
         ctx.resources.openRawResource(id).use { Take.pcm(it.readBytes()) }
     }
 
