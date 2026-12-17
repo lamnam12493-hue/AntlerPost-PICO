@@ -31,6 +31,30 @@ class SnowConcertTest {
         pass(13.0)
         assertFalse(inConcert)
     }
+    @Test fun completedAlbumKeepsAllThreeArrangementsInARotation(){
+        val p=Post()
+        p.restoreStamps(Finale.ALL)
+        val endings=mutableListOf<Finale>()
+        repeat(7){ round->
+            p.deliverRest()
+            p.finish()
+            endings.add(p.finale)
+            if(round>=2)assertEquals(Finale.entries.toSet(),endings.takeLast(3).toSet())
+            if(round%4==3)p.tap("nose")
+            else assertTrue(Dispatch.replayLastThree().applyTo(p))
+        }
+    }
+    @Test fun manualPickCanOverruleTheReservedHouse(){
+        val p=Post()
+        p.restoreStamps(Finale.ALL)
+        p.deliverRest();p.finish()
+        assertTrue(Dispatch.replayLastThree().applyTo(p))
+        val selected=p.reserved
+        assertTrue(Dispatch(selected).applyTo(p));p.pass(3.5)
+        assertEquals(selected,p.order.last())
+        p.deliverRest();p.finish()
+        assertNotEquals(Finale.forHouse(selected),p.finale)
+    }
     @Test fun singleButtonFindsEveryEndingAndOpensAnEncore(){
         val p=Post()
         val found=mutableSetOf<Finale>()

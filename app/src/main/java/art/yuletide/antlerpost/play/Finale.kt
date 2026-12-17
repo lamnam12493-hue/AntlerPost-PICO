@@ -7,6 +7,7 @@ enum class Finale(val bit:Int,val title:String,val prefix:String,val emblem:Stri
     AURORA(2,"极光来信","ice_","极光"),
     TRAIN(4,"午夜列车","run_","列车");
 
+    fun next()=entries[(ordinal+1)%entries.size]
     fun part(j:Int) = if(j<4) "" else prefix
     fun times(j:Int)=when {
         j<4 || this==HEARTH -> Resonance.time[j]
@@ -37,8 +38,15 @@ enum class Finale(val bit:Int,val title:String,val prefix:String,val emblem:Stri
          * route. Manually aimed throws always take priority over suggestions. */
         internal fun reserve(letters:List<Int>,collected:Int,previous:Finale?):Int {
             val missing=ALL and collected.inv()
-            val wanted=if(missing!=0) missing else ALL xor (previous?.bit?:0)
+            // After collection, alternate by the same three-way cycle as the
+            // encore button. A fixed "anything but last" priority skips one ending.
+            val wanted=when {
+                missing!=0 -> missing
+                previous!=null -> previous.next().bit
+                else -> ALL
+            }
             return priority.firstOrNull { it !in letters && (forHouse(it).bit and wanted)!=0 }
+                ?: priority.firstOrNull { it !in letters && forHouse(it)!=previous }
                 ?: priority.firstOrNull{it !in letters} ?: -1
         }
         private val priority=intArrayOf(6,5,2,7,1,4,3,0)

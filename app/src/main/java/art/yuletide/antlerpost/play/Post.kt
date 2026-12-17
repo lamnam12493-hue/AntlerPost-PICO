@@ -183,7 +183,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     }
     internal fun encore():Boolean {
         if(phase!=Phase.TREE || !atRest || order.size!=COUNT || stamps!=Finale.ALL || !sealed)return false
-        playAgain(Finale.entries[(finale.ordinal+1)%Finale.entries.size])
+        playAgain(finale.next())
         return true
     }
     private fun cue(s:String,p:V=home,volume:Double=.75,pitch:Double=1.0)=sound(s,p,volume,pitch)
