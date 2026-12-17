@@ -1,6 +1,11 @@
 package art.yuletide.antlerpost.content
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import art.yuletide.antlerpost.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -33,13 +38,15 @@ internal class Desk {
     var duet by mutableStateOf(false); private set
     var stamps by mutableIntStateOf(0); private set
     var finished by mutableStateOf(false); private set
-    var quick by mutableStateOf(false); private set
-    var reserve by mutableIntStateOf(-1); private set
+    var pals by mutableIntStateOf(0); private set
+    var recover by mutableStateOf(false); private set
+    var notes by mutableIntStateOf(0); private set
+    var hint by mutableIntStateOf(-1); private set
     var ending by mutableStateOf(Finale.HEARTH); private set
     private var pending:Dispatch?=null
     private var due=0.0
     fun detach(){
-        pending=null; finished=false; quick=false; reserve=-1; stamps=0; route=emptyList(); ready=false; repeat=false; duet=false
+        pending=null; finished=false; pals=0; recover=false; notes=0; hint=-1; stamps=0; route=emptyList(); ready=false; repeat=false; duet=false
     }
     fun send(message:Dispatch,nav:SpatialNavigator) {
         if(!ready || pending!=null)return
@@ -60,8 +67,10 @@ internal class Desk {
         stamps=p.stamps
         finished=p.phase==Phase.TREE && !p.inConcert
         ending=p.finale
-        quick=p.shortRound
-        if(route.size<8)reserve=p.reserved
+        pals=p.pals
+        recover=p.canResume
+        notes=p.signature.size
+        hint=p.seeking
         ready=p.atRest && pending==null
         repeat=ready && p.canRepeat()
         duet=ready && route.size>=2 && p.choir.pairAge>1.554 && p.rail.age>.32 && p.rail.canPlay(route.last())
@@ -69,111 +78,159 @@ internal class Desk {
     }
 }
 
-private val cream=Color(0xfffff4d9)
-private val amber=Color(0xffffce80)
-private val water=Color(0xffa8e4dc)
-private val pine=Color(0xff123049)
-private val blue=Color(0xff244861)
-private val green=Color(0xff166565)
+private val cream=Color(0xfffff7e4)
+private val sand=Color(0xfff4e4bf)
+private val pine=Color(0xff123249)
+private val text=Color(0xff285b62)
+private val red=Color(0xffa33222)
+private val cherry=Color(0xffca422e)
+private val green=Color(0xffcae1ce)
+private val water=Color(0xff41646d)
+private val pale=Color(0xffe4d8c0)
+private val people=listOf("雪兔","小狐狸","小驯鹿","小白熊","知更鸟")
+private val friends=listOf(R.drawable.friend0,R.drawable.friend1,R.drawable.friend2,R.drawable.friend3,R.drawable.friend4)
+private val night=listOf(R.drawable.night0,R.drawable.night1,R.drawable.night2)
 
-@Composable private fun Label(text:String, size:Int=18, color:Color=cream, bold:Boolean=false){
-    BasicText(text, style=TextStyle(color=color,fontSize=size.sp,
+@Composable private fun Label(value:String, size:Int=18, color:Color=pine, bold:Boolean=false){
+    BasicText(value, style=TextStyle(color=color,fontSize=size.sp,
         fontWeight=if(bold) FontWeight.Bold else FontWeight.Normal),maxLines=1)
 }
-@Composable private fun Key(text:String,on:Boolean=true,hot:Boolean=false,action:()->Unit){
-    Box(Modifier.height(54.dp).clip(RoundedCornerShape(26.dp))
-        .background(if(hot && on) amber else blue).clickable(enabled=on,onClick=action)
-        .padding(horizontal=22.dp),contentAlignment=Alignment.Center){
-        Label(text,19,if(!on)Color(0xffb1c3ce) else if(hot)pine else cream,true)
+@Composable private fun Key(value:String,on:Boolean=true,hot:Boolean=false,action:()->Unit){
+    Box(Modifier.height(50.dp).clip(RoundedCornerShape(26.dp))
+        .background(if(hot&&on)cherry else if(on)sand else pale)
+        .clickable(enabled=on,onClick=action).padding(horizontal=19.dp),contentAlignment=Alignment.Center){
+        Label(value,19,if(!on)water else if(hot)cream else text,true)
     }
 }
-@Composable private fun Card(title:String, note:String, body:@Composable ColumnScope.()->Unit){
+@Composable private fun Card(title:String, note:String, back:(()->Unit)?=null, body:@Composable ColumnScope.()->Unit){
     val nav=LocalSpatialNavigator.current
-    Column(Modifier.fillMaxSize().clip(RoundedCornerShape(32.dp))
-        .background(Brush.verticalGradient(listOf(Color(0xff103e52),Color(0xff091e38))))
-        .padding(24.dp,20.dp),verticalArrangement=Arrangement.SpaceBetween){
+    Column(Modifier.fillMaxSize().clip(RoundedCornerShape(31.dp))
+        .background(Brush.verticalGradient(listOf(cream,Color(0xffffedcc))))
+        .padding(24.dp,18.dp),verticalArrangement=Arrangement.SpaceBetween,horizontalAlignment=Alignment.CenterHorizontally){
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,
             verticalAlignment=Alignment.CenterVertically){
+            if(back!=null)Key("返回"){back()}
             Column{
-                Label(title,28,cream,true)
-                Label(note,17,water)
+                Label(title,27,pine,true)
+                if(note.isNotEmpty())Label(note,17,water)
             }
             Key("收起"){ nav.closeWindowContainer() }
         }
         body()
     }
 }
+@Composable private fun Picture(id:Int,description:String,w:Int,h:Int,won:Boolean=true) {
+    val dim=remember { ColorFilter.colorMatrix(ColorMatrix().apply{ setToSaturation(.02f) }) }
+    Image(painterResource(id),description,Modifier.size(w.dp,h.dp),alpha=if(won)1f else .43f,
+        colorFilter=if(won)null else dim)
+}
+private enum class Page { RESULT, FRIENDS, HOME, CARD }
+
 @Composable internal fun LetterBox(d:Desk){
     val nav=LocalSpatialNavigator.current
     val size=d.route.size
-    val album=d.stamps.countOneBits()
-    var browse by remember(d.finished){ mutableStateOf(false) }
-    if(d.finished && !browse && size==8){
-        val kept=Finale.retained(d.route)
-        val reserved=d.route.filter{it !in kept}
-        Card("小镇邮戳   $album / 3",if(album==3)"集齐了！换首曲，让同一队乐手演另一种结尾" else "重寄三份，留到最后的那一户决定结尾"){
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+    val done=d.finished&&size==8
+    val total=d.stamps.countOneBits()
+    val found=d.pals.countOneBits()
+    var page by remember(done){mutableStateOf(if(done)Page.RESULT else Page.HOME)}
+    fun resume()=d.send(Dispatch.replayLastThree(),nav)
+    if(page==Page.CARD && found==5){
+        Card("雪镇好朋友","可以用系统截图保存这份合影",{page=Page.FRIENDS}){
+            Picture(R.drawable.winter_friends,"雪镇好朋友合影",450,288)
+        }
+    }else if(page==Page.FRIENDS){
+        Card("我的收藏","已存到本机",{page=if(done)Page.RESULT else Page.HOME}){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                Column(Modifier.width(100.dp)){
+                    Label("夜空邮票",19,text,true)
+                    Label("$total / 3",18,red,true)
+                }
                 for(stamp in Finale.entries){
-                    val h=reserved.first{Finale.forHouse(it)==stamp}
-                    Mark(stamp,d.stamps and stamp.bit != 0,stamp==d.ending,addresses[h].take(if(h==6)3 else 2))
+                    val won=d.stamps and stamp.bit!=0
+                    Column(Modifier.width(136.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                        Picture(night[stamp.ordinal],stamp.title,98,74,won)
+                        Label(stamp.title,17,if(won)pine else water,won)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                Column(Modifier.width(100.dp)){
+                    Label("动物朋友",19,text,true)
+                    Label("$found / 5",18,red,true)
+                }
+                repeat(5){i->
+                    val met=d.pals and (1 shl i)!=0
+                    Column(Modifier.width(81.dp).clip(RoundedCornerShape(19.dp)).clickable(enabled=d.ready){
+                        d.send(Dispatch.findFriend(i),nav)
+                    },horizontalAlignment=Alignment.CenterHorizontally){
+                        Picture(friends[i],"找"+people[i],70,70,met)
+                        Label(people[i],17,if(met)pine else water,met)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
+                if(found==5)Key("看合影"){page=Page.CARD}
+                else Label("点头像找它，找齐有合影",17,text,true)
+                if(done&&total==3)Key("换首曲",d.ready){d.send(Dispatch.changeEnding(),nav)}
+                if(done||d.recover)Key("继续送礼",d.ready,true){resume()}
+            }
+        }
+    }else if(done && page==Page.RESULT){
+        Card("收到一张夜空邮票",""){
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
+                Picture(night[d.ending.ordinal],d.ending.title,151,119)
+                Spacer(Modifier.width(22.dp))
+                Column{
+                    Label("夜空邮票   $total / 3",19,red,true)
+                    Label(d.ending.title,33,pine,true)
+                }
+            }
+            Column(horizontalAlignment=Alignment.CenterHorizontally){
+                Box(Modifier.width(344.dp).height(56.dp).clip(RoundedCornerShape(32.dp))
+                    .background(if(d.ready)cherry else pale).clickable(enabled=d.ready){resume()},contentAlignment=Alignment.Center){
+                    Label("继续送礼   ›",24,if(d.ready)cream else water,true)
+                }
+                Spacer(Modifier.height(5.dp))
+                Label("保留 5 扇亮窗，再送 3 份换个结尾",17,text)
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                Key("我的收藏"){page=Page.FRIENDS}
+                Key("回听与弹琴"){page=Page.HOME}
+                Key("再玩完整一局",d.ready){d.send(Dispatch.fresh(),nav)}
+            }
+        }
+    }else{
+        val note=when{
+            !d.ready -> if(size==8)"听完合奏，就能收下邮票" else "等礼物落地，再选下一户"
+            size==0 -> "先寄给谁，谁领奏"
+            done -> "点一扇窗，听它的回信"
+            else -> "点暗窗寄礼物，点亮窗听回信"
+        }
+        Card(if(done)"小镇乐队" else "寄给谁？   $size / 8",note,if(done){{page=Page.RESULT}}else null){
+            repeat(2){row->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                    repeat(4){column->
+                        val i=row*4+column
+                        val seen=i in d.route
+                        val on=if(seen)d.repeat else d.ready
+                        Column(Modifier.width(132.dp).height(89.dp).clip(RoundedCornerShape(18.dp))
+                            .background(if(!on)pale else if(seen)green else Color(0xfffffcf2))
+                            .clickable(enabled=on){d.send(Dispatch(i),nav)},
+                            verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+                            Label(addresses[i],18,pine,true)
+                            Spacer(Modifier.height(4.dp))
+                            Label(if(seen)"重听 · "+voices[i] else voices[i]+"  →",16,if(seen)text else red)
+                        }
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-                Key("重寄三份",d.ready,true){d.send(Dispatch.replayLastThree(),nav)}
-                if(album==3)Key("换首曲",d.ready){d.send(Dispatch.changeEnding(),nav)}
-                else Label("保留五封回信",17,water)
-                Key("回听与合奏"){browse=true}
+                Key("我的收藏"){page=Page.FRIENDS}
+                if(d.recover)Key("接着上次送",d.ready,true){resume()}
+                else if(size<2)Label("送两份就可以弹琴",17,text)
+                else Label(if(d.notes==4)"四个音已收好" else "合奏两次，留下四个音",17,text)
+                if(size>=2)Key("一起弹琴",d.duet,true){nav.openWindowContainer(Desk.PAIR,"duet")}
             }
-        }
-        return
-    }
-    val tip=when{
-        d.finished -> "点已亮的窗重听，或打开双音雪花"
-        !d.ready -> if(size==8)"听完合奏，就能收下邮戳" else "礼物在路上，稍等一会儿"
-        size==0 -> "先点谁，谁领奏。最后一户决定结尾"
-        d.quick || size>=5 -> "点暗窗就会寄出，想听的那一户留到最后"
-        else -> "点暗窗寄礼物，点亮窗重听回信"
-    }
-    Card("回信柜   $size / 8      ·      邮戳   $album / 3",tip){
-        repeat(2){row->
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                repeat(4){column->
-                    val i=row*4+column
-                    val n=d.route.indexOf(i)
-                    val on=if(n<0)d.ready else d.repeat
-                    val stamp=Finale.forHouse(i)
-                    val save=n<0 && i==d.reserve && size in 5..6
-                    val caption=when {
-                        n>=0 && d.ready && !d.repeat -> "演奏中"
-                        n>=0 -> ("${n+1} · "+voices[i])
-                        size==7 -> "压轴 · "+stamp.emblem
-                        save -> "留最后 · "+stamp.emblem
-                        size>=5 -> "先寄 · "+stamp.emblem
-                        else -> voices[i]+" · 寄"
-                    }
-                    Column(Modifier.width(134.dp).height(91.dp).clip(RoundedCornerShape(18.dp))
-                        .background(when{!on->Color(0xff1a3345);save->Color(0xff664129);n<0->blue;else->green})
-                        .clickable(enabled=on){ d.send(Dispatch(i),nav) },
-                        verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
-                        Label(addresses[i],18,if(on)cream else Color(0xffb4cad3),true)
-                        Spacer(Modifier.height(5.dp))
-                        Label(caption,16,if(n<0 && !save)water else amber)
-                    }
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-            if(d.finished){
-                Key("回到邮戳册"){browse=false}
-            }else{
-                Label(when{
-                    !d.ready->"等小镇演完这一段"
-                    size>=5 && d.reserve>=0 -> "点红礼盒帮你留「"+Finale.forHouse(d.reserve).emblem+"」"
-                    size<2->"收到两封回信，就能合奏"
-                    else->"合奏两次，给曲尾留四声回音"
-                },18,amber)
-            }
-            Key("双音雪花  ›",d.duet,!d.finished){nav.openWindowContainer(Desk.PAIR,"duet")}
         }
     }
 }
@@ -182,7 +239,7 @@ private val green=Color(0xff166565)
     val route=d.route
     var left by remember(route){ mutableIntStateOf(0) }
     var right by remember(route){ mutableIntStateOf(1) }
-    Card("双音雪花","左右鹿角各选一种声音"){
+    Card("一起弹琴","左右各选一件乐器，再按合奏"){
         repeat(2){side->
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,
                 verticalAlignment=Alignment.CenterVertically){
@@ -193,101 +250,18 @@ private val green=Color(0xff166565)
                     val i=route.getOrNull(n)
                     val selected=i!=null && n==if(side==0)left else right
                     Column(Modifier.width(98.dp).height(81.dp).clip(RoundedCornerShape(17.dp))
-                        .background(if(selected)amber else blue)
+                        .background(if(selected)text else if(i==null)pale else Color(0xfffffcf2))
                         .clickable(enabled=i!=null){ if(side==0)left=n else right=n },
                         verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
-                        Label(if(i!=null)voices[i] else "·",18,if(selected)pine else cream,true)
-                        Label(if(i==null)"待回信" else "第 ${n+1} 封",16,if(selected)pine else water)
+                        Label(if(i!=null)voices[i] else "·",18,if(selected)cream else pine,true)
+                        Label(if(i==null)"待回信" else "第 ${n+1} 封",16,if(selected)cream else water)
                     }
                 }
             }
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-            Label(if(d.duet)"合奏后，抬头看两束星光" else "等一等，琴声还在回荡",18,amber)
+            Label(if(d.duet)"四音回信   "+d.notes+" / 4" else "等琴声落下",18,text)
             Key("合奏",d.duet && right<route.size,true){d.send(Dispatch(route[left],route[right]),nav)}
         }
-    }
-}
-
-/** Three perforated postmarks printed in the letter window. Each picture
- * echoes the geometry seen during its corresponding live performance. */
-@Composable private fun Mark(ending:Finale, earned:Boolean, current:Boolean, home:String){
-    val paper=if(earned)Color(0xffffeac4) else Color(0xff315570)
-    val ink=when{
-        !earned->Color(0xffabc3d1)
-        ending==Finale.HEARTH->Color(0xff11715f)
-        ending==Finale.TRAIN->Color(0xffa23536)
-        else -> Color(0xff355da1)
-    }
-    val highlight=if(earned)Color(0xfff6bf45) else Color(0xff87aaba)
-    val sea=Color(0xff16334b)
-    Column(Modifier.width(174.dp).height(192.dp).clip(RoundedCornerShape(17.dp))
-        .background(if(current) amber else Color(0xff24475c)).padding(3.dp)
-        .clip(RoundedCornerShape(15.dp)).background(paper),
-        verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
-        androidx.compose.foundation.Canvas(Modifier.size(158.dp,99.dp)){
-            val s=size.width/158f
-            fun xy(x:Float,y:Float)=androidx.compose.ui.geometry.Offset(x*s,y*s)
-            fun dot(x:Float,y:Float,r:Float,c:Color=ink)=drawCircle(c,s*r,xy(x,y))
-            fun line(x:Float,y:Float,a:Float,b:Float,w:Float,c:Color=ink)=
-                drawLine(c,xy(x,y),xy(a,b),s*w,androidx.compose.ui.graphics.StrokeCap.Round)
-            fun star(x:Float,y:Float,r:Float,c:Color){
-                val points=androidx.compose.ui.graphics.Path()
-                for(i in 0..9){
-                    val z=if(i%2==0)r else r*.47f
-                    val px=(x+z*kotlin.math.sin(i*Math.PI/5).toFloat())*s
-                    val py=(y-z*kotlin.math.cos(i*Math.PI/5).toFloat())*s
-                    if(i==0)points.moveTo(px,py) else points.lineTo(px,py)
-                }
-                points.close();drawPath(points,c)
-            }
-            for(j in 0..10){dot(5f+14.8f*j,4f,2.2f,ink.copy(alpha=.53f))}
-            dot(79f,54f,42f,ink.copy(alpha=.12f))
-            for(j in 0..27) {
-                val a=j*Math.PI/14
-                dot(79f+42f*kotlin.math.cos(a).toFloat(),54f+42f*kotlin.math.sin(a).toFloat(),1.17f)
-            }
-            when(ending){
-                Finale.HEARTH->{
-                    line(79f,35f,79f,82f,5f)
-                    for(j in 0..2){
-                        val w=12f+6f*j
-                        line(79f,34f+j*12f,79f-w,47f+j*12f,7.2f)
-                        line(79f,34f+j*12f,79f+w,47f+j*12f,7.2f)
-                    }
-                    star(79f,28f,10f,highlight)
-                    dot(66f,56f,3f,highlight);dot(93f,68f,3f,highlight)
-                }
-                Finale.TRAIN->{
-                    line(56f,58f,107f,58f,13f)
-                    line(62f,41f,62f,54f,16f)
-                    line(50f,37f,74f,37f,5f)
-                    line(95f,51f,95f,41f,7f)
-                    line(90f,40f,100f,40f,4f)
-                    dot(62f,46f,4f,paper)
-                    for(x in listOf(63f,85f,102f)){
-                        dot(x,68f,if(x==63f)11f else 8f)
-                        dot(x,68f,3.1f,highlight)
-                    }
-                    line(48f,79f,111f,79f,2f)
-                    dot(95f,31f,3f,highlight);dot(87f,26f,4f,highlight)
-                }
-                Finale.AURORA->{
-                    for(k in 0..7){
-                        val a=k*Math.PI/4
-                        val x=kotlin.math.cos(a).toFloat();val y=kotlin.math.sin(a).toFloat()
-                        line(79f+7f*x,54f+7f*y,79f+29f*x,54f+29f*y,3.1f)
-                        for(q in listOf(-1f,1f))
-                            line(79f+16f*x,54f+16f*y,79f+22f*x-6f*q*y,54f+22f*y+6f*q*x,2.7f)
-                        dot(79f+33f*x,54f+33f*y,2.4f,highlight)
-                    }
-                    star(79f,54f,13f,highlight)
-                }
-            }
-            star(20f,33f,5f,ink);star(137f,76f,4f,highlight)
-        }
-        Label(ending.title,22,if(earned)sea else cream,true)
-        Spacer(Modifier.height(3.dp))
-        Label(when{current->"本局尾声";earned->"已收集";else->"最后寄给"+home},16,if(earned)ink else water,true)
     }
 }

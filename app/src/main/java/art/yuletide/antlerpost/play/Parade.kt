@@ -27,13 +27,16 @@ class Parade(private val post:Post){
         lines[i].pose3(a.mix(b,.5),alongX(d),V(d.length(),.536+.044*sin(5.78*post.time+i),1.0))
     }
     fun pose(){
-        if(!post.inConcert){
+        // The friends own the opening measures. Give the sleigh a clear sky
+        // for the tree finale instead of flying through their heads.
+        val leadIn=if(post.pals==0).0 else 5.197
+        if(!post.inConcert || post.songTime<leadIn || (post.pals!=0 && post.finale!=Finale.HEARTH)){
             carriage.shown=false
             for(g in glints)g.shown=false
             return
         }
-        val t=post.songTime
-        val finish=if(post.finale==Finale.HEARTH)Town.END+1.25 else Town.cueAt(4)+.097
+        val t=post.songTime-leadIn
+        val finish=if(post.finale==Finale.HEARTH)Town.END+1.25-leadIn else Town.cueAt(4)+.097
         val u=(t/finish).unit()
         val gait=2*PI*t/(Town.TICK*1.621)
         val yaw=-.274*cos(PI*u)

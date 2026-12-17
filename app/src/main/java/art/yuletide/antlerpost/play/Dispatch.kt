@@ -4,10 +4,14 @@ package art.yuletide.antlerpost.play
  * Commands are rechecked on the scene thread after the panels have closed. */
 internal data class Dispatch(val house:Int, val partner:Int = -1) {
     companion object {
+        fun findFriend(i:Int)=Dispatch(i,-4)
+        fun fresh()=Dispatch(-1,-5)
         fun replayLastThree()=Dispatch(-1,-2)
         fun changeEnding()=Dispatch(-1,-3)
     }
     fun applyTo(post:Post):Boolean {
+        if(partner == -4)return post.findFriend(house)
+        if(this==fresh() && post.atRest && post.phase==Phase.TREE){post.reset();return true}
         if(this==replayLastThree())return post.reprise()
         if(this==changeEnding())return post.encore()
         if (!post.atRest || house !in 0..7) return false

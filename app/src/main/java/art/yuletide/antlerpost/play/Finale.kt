@@ -1,6 +1,6 @@
 package art.yuletide.antlerpost.play
 
-/** Codes are stable. Only the three discovery bits are stored on the device.
+/** Codes are stable. The three ending bits retain their original save key.
  * The order of all eight players stays intact when auditioning a bonus encore. */
 enum class Finale(val bit:Int,val title:String,val prefix:String,val emblem:String) {
     HEARTH(1,"炉边合唱","","暖炉"),

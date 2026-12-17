@@ -38,7 +38,9 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
     private val movingRoot=valley.pose()
     private var carriage=Z
     private var saved=album.getInt("stamps",0) and Finale.ALL
-    private val game=Post(music::cue).apply { restoreStamps(saved) }
+    private var buddies=album.getInt("friends",0)
+    private var checkpoint=album.getString("lastConcert","").orEmpty()
+    private val game=Post(music::cue).apply { restoreStamps(saved);restoreBook(buddies,checkpoint) }
     private val hands=DeliveryHands(game)
     private val paint=enamel()
     private val halo=Mist(false)
@@ -80,6 +82,7 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
                 "spruce" -> hit(obj,"spruce",V(.531,.804,.462),V(.0,.418))
                 "train" -> hit(obj,"train",V(.194,.127,.107),V(.0,.037))
                 "wagon0","wagon1"->hit(obj,"train",V(.133,.106,.094),V(.0,.031))
+                "pawStar"->hit(obj,"pawStar",V(.032,.032,.02))
                 "cubby"->hit(obj,"cubby",V(.124,.235,.112),V(.0,.109))
                 "fawn"->hit(obj,"fawn",V(.212,.265,.141),V(.0,.022))
                 "robin0"->hit(obj,"robin",V(.119,.101,.143),V(.0,.012))
@@ -119,6 +122,9 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         if(it=="mailbox" && game.held.isEmpty()){
             if(debug)Log.i("AntlerPost","Desk open")
             openDesk()
+        } else if(it=="pawStar"){
+            if(game.seeking in Town.HARE..Town.BIRD&&game.atRest)
+                hands.tap(listOf("hare","fox","fawn","cubby","robin")[game.seeking-Town.HARE])
         } else hands.tap(it)
     }
     fun drag(e:Entity?)=key(e)?.let {hands.drag(it)}
@@ -163,10 +169,10 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         hands.sample(fingers(h.left),fingers(h.right),dt)
         game.update(if(game.inConcert)music.animationStep(game.songTime,dt) else dt)
         desk.sync(game,dt)?.let { if(debug)Log.i("AntlerPost","Desk delivered $it") }
-        if(saved!=game.stamps){
-            saved=game.stamps
-            album.edit().putInt("stamps",saved).apply()
-            if(debug)Log.i("AntlerPost","Album bits="+saved)
+        if(saved!=game.stamps || buddies!=game.pals || checkpoint!=game.bookmark){
+            saved=game.stamps;buddies=game.pals;checkpoint=game.bookmark
+            album.edit().putInt("stamps",saved).putInt("friends",buddies).putString("lastConcert",checkpoint).apply()
+            if(debug)Log.i("AntlerPost","Album bits="+saved+" buddies="+buddies+" checkpoint="+checkpoint)
         }
         if(carriage!=game.ride.origin){
             carriage=game.ride.origin

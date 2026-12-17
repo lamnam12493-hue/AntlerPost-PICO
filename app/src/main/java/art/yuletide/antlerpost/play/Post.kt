@@ -86,6 +86,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     val choir=StarChoir(this)
     private val railway=RailService(this)
     private val residents=Neighbours(this,railway)
+    private val guests=GuestBand(this)
     private val chimes=Chimes(this)
     private val charms=Enchantment(this)
     private val windows=ShowWindows(this)
@@ -150,6 +151,35 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     val parcelPosition get()=if(phase==Phase.GIFT||phase==Phase.OPEN||phase==Phase.TREE) bonus.p else pack.p
     val nosePosition get()=little.p+little.rot*nose.p*HAND
     val focus get()=if(phase==Phase.TREE)bonus.p+V(0.0,.107,0.0) else parcelPosition
+    // Only actual visits count. Mailboxes, location hints and repeated taps do not.
+    var pals=0; private set
+    val palCount get()=pals.countOneBits()
+    val bestFriends get()=pals==31
+    var seeking=-1; private set
+    var newPal=-1; private set
+    private var metAt=-60.0
+    val sincePal get()=time-metAt
+    var bookmark=""; private set
+    private val guideStar=item("pawStar","focus")
+    private val beacon=item("pawGlow","auraOrb0")
+    val canResume get()=bookmark.isNotEmpty()&&order.isEmpty()&&phase==Phase.READY&&atRest
+    fun restoreBook(friends:Int,save:String){
+        pals=if(friends in 0..31)friends else 0
+        bookmark=""
+        if(save.length!=10 || save[8]!=':' || save.take(8).toSet()!=('0'..'7').toSet())return
+        val theme=Finale.entries.firstOrNull{it.bit==save.last()-'0'} ?: return
+        if((theme.bit and stamps)==0)return
+        if(stamps!=Finale.ALL && theme!=Finale.forHouse(save[7]-'0'))return
+        previous=theme;bookmark=save
+    }
+    fun findFriend(index:Int):Boolean{
+        if(!atRest||index !in 0..4)return false
+        seeking=Town.HARE+index
+        val p=residents.destination(seeking,time)
+        cue("glass",p,.38,1.19)
+        return true
+    }
+    fun stopFinding(){seeking=-1}
     var stamps=0; private set
     var finale=Finale.HEARTH; private set
     private var previous:Finale?=null
@@ -168,8 +198,11 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         return route.firstOrNull{!lit[it]&&it!=last} ?: if(last>=0)last else 2
     }
     internal fun reprise():Boolean {
-        if(phase!=Phase.TREE || !atRest || order.size!=COUNT || !sealed)return false
-        val keep=Finale.retained(order)
+        val keep=when{
+            phase==Phase.TREE && atRest && order.size==COUNT && sealed -> Finale.retained(order)
+            canResume -> Finale.retained(bookmark.take(8).map{it-'0'})
+            else -> return false
+        }
         reset()
         shortRound=true
         for(i in keep){
@@ -192,6 +225,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     fun reset(){
         cue("stop")
         sealed=false;shortRound=false;finale=Finale.HEARTH
+        seeking=-1;newPal=-1;metAt=-60.0
         treeAt=null;treePick=null;unwrap=Z;held="";lastHit=-1;singer=-1;measure=-1;lastPhrase=-8.0
         order.clear();lit.fill(false);fired.fill(-8.0);bounce.fill(-8.0);shine.fill(-8.0)
         bonusTimes.fill(-32.0);discovered.fill(false);roofIndex=-1;repeated=false
@@ -379,6 +413,15 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     private fun surprise(a:Int) {
         if(a<COUNT)return
         val id=Town.extra(a)
+        if(a in Town.HARE..Town.BIRD){
+            if(a==seeking)seeking=-1
+            val index=a-Town.HARE
+            val bit=1 shl index
+            if(pals and bit==0){
+                pals=pals or bit;newPal=index;metAt=time
+                cue(if(bestFriends)"starwake" else "glass",end,if(bestFriends).68 else .36,1.0+.049*index)
+            }
+        }
         charms.play(a,end)
         bonusTimes[id]=time;discovered[id]=true
         when(a) {
@@ -416,7 +459,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     }
     private fun playAgain(theme:Finale=Finale.forHouse(order.last())){
         if(order.size!=COUNT)return
-        melody=0;replay=time;finale=theme;sealed=false
+        seeking=-1;melody=0;replay=time;finale=theme;sealed=false
         // The audio thread runs the complete timed score. Animation follows this same clock.
         val variant=if(theme==Finale.forHouse(order.last())) "" else "@"+theme.bit
         cue("concert"+order.joinToString("")+variant+signature.score(),received,1.0);music()
@@ -430,6 +473,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         if(melody==COUNT&&songTime>=Town.END+.68){
             // Tapping the gift or skipping the concert does not earn a stamp.
             sealed=true; stamps=stamps or finale.bit; previous=finale
+            bookmark=order.joinToString("")+":"+finale.bit
             melody=-1
         }
     }
@@ -589,6 +633,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         mug.pose3(V(.249,-.0743,.5374),spin(.0,PI,.128*sin(t*1.33)),V(.091+.017*sin(t*.747),.198+.026*cos(t*1.631),.094))
         skyScore.paint()
         choir.paint()
+        guests.paint()
         signature.paint()
         val beat=skyScore.energy
         for(i in 0 until COUNT){
@@ -753,6 +798,10 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         comet.pose(arc(skyFrom,V(-1.68,.66,-2.51),u,.164),spin(z=4*u),pop(u/.126)*(1-smooth((u-.81)/.19)),u<1)
         val heldOn=phase==Phase.PULL||phase==Phase.ASSIST
         val extra=target>=COUNT&&heldOn
+        val guideOn=seeking!=-1 && atRest
+        val point=if(guideOn)residents.destination(seeking,t)+V(.0,if(seeking==Town.BIRD).078 else .124,.0) else Z
+        guideStar.pose(point+V(.0,.011*sin(4.4*t),.0),spin(z=.25*sin(4.4*t)),if(seeking==Town.BIRD)5.3 else 4.1,guideOn)
+        beacon.pose(point,identity,7.6+1.1*sin(4.4*t),guideOn)
         star.pose(if(extra)destination()+V(.0,.043,.0) else Z,spin(z=t*1.52),if(target==Town.TRAIN||target==Town.MAIL)5.31 else 3.18,extra)
         for(i in sparks.indices){
             val u1=if(inConcert) if(i==2&&songTime>7.399)12.0 else (songTime+i*.807)%2.65 else if(cometTime<2.56) cometTime-.487*i else 12.0

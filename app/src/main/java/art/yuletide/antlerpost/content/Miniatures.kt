@@ -162,6 +162,9 @@ internal class Postmark(container:Entity){
     private val stories=listOf("松树抖落了金铃铛","咕咕鸟出来报时啦","雪人戴上了礼物帽","礼盒跳起了冰上舞","刺猬号冒出爱心蒸汽","星星划过了小镇","屋檐上的雪滑下来啦","邮差飞帽敬了个礼","雪兔蹦出了一串爱心","小狐狸追着毛线转了个圈","驯鹿跳起来摇响颈铃","白熊举起灯笼鞠了个躬","知更鸟在空中唱和")
     private fun hint(p:Post):String {
         val n=p.order.size
+        if(p.newPal>=0 && p.sincePal<2.7 && !p.inConcert && p.phase in listOf(Phase.READY,Phase.LAND,Phase.TREE))
+            return if(p.bestFriends)"雪镇好朋友  ·  去收藏看合影" else "新朋友  "+p.palCount+"/5  ·  合奏时一起跳舞"
+        if(p.seeking>=Town.HARE && p.atRest)return "点金星，或瞄准小动物送礼"
         if(p.signature.age<1.737&&!p.inConcert && (p.phase==Phase.READY || p.phase==Phase.TREE || p.phase==Phase.GIFT)){
             val count=p.signature.size
             if(count==4)return if(p.phase==Phase.TREE)"四声已记下，点树听回声" else "四声已记下，曲尾听回声"
@@ -189,15 +192,15 @@ internal class Postmark(container:Entity){
             }
             Phase.THANKS -> "全镇的回礼飞来啦"
             Phase.GIFT -> "捏住蝴蝶结，拉开回礼"
-            Phase.OPEN -> "最后一份，藏着哪枚邮戳？"
+            Phase.OPEN -> "最后一份，藏着哪张邮票？"
             Phase.TREE -> when {
                 p.held.isNotEmpty() -> "松手，把树留在这里"
                 p.inConcert&&p.signature.reply.isNotEmpty()&&p.songTime>=Signature.START -> "听，这是你拨的四下"
+                p.inConcert&&p.pals!=0 && p.songTime in 1.91..5.53 -> "你送过礼物的朋友来啦"
                 p.inConcert&&p.songTime>=Town.cueAt(7) -> "终曲  ·  "+p.finale.title
                 p.inConcert&&p.songTime>=Town.cueAt(4) -> p.finale.title+"  ·  "+instruments[p.singer]
                 p.inConcert||p.lastNote<1.53 -> names[p.singer]+"  ·  "+instruments[p.singer]
-                (p.songTime.toInt()-13)%13 < 6 -> if(p.stampCount<3)
-                    "邮戳 "+p.stampCount+"/3  ·  打开回信柜重寄三份" else "邮戳集齐  ·  回信柜可换曲"
+                (p.songTime.toInt()-13)%13 < 6 -> "邮票 "+p.stampCount+"/3  ·  点回信柜继续送礼"
                 (p.songTime.toInt()-13)%13 < 10 -> "点树重听，碰鼻子从头再来"
                 else -> "拨四下鹿角，点树听回声"
             }
@@ -205,12 +208,13 @@ internal class Postmark(container:Entity){
                 p.lastHit>=8 && (p.phase==Phase.LAND||p.age<1.48)->stories[Town.extra(p.lastHit)]
                 p.singer>=0&&p.lastNote<1.79->names[p.singer]+"  ·  "+instruments[p.singer]
                 n==7 -> "最后一份  ·  "+names[p.reserved]
+                p.shortRound&&n in 5..6 -> "点红礼盒继续送，还差 "+(8-n)+" 份"
                 n in 5..6 && p.age<6.5 -> "点红礼盒，留「"+Finale.forHouse(p.reserved).emblem+"」压轴"
                 n>1&&n%2==0&&p.age in 1.12..5.2 &&p.lastHit<8 -> "两边各拨一下，召来星光雪花"
                 n>0&&p.age in 1.12..5.2 &&p.lastHit<8 -> "拨四下鹿角，曲尾听回声"
-                n>0&&p.age in 5.2..8.9 -> "拨四下鹿角，让小镇记住节奏"
+                n>0&&p.age in 5.2..8.9 -> if(!p.bestFriends)"点小动物送礼，也能交朋友" else "拨四下鹿角，让小镇记住节奏"
                 n==0||p.age>9 -> when((p.age/4.6).toInt()%5) {
-                    0 ->if(n==0)"点一扇窗，选谁先唱" else "点红礼盒，帮小鹿送礼"
+                    0 ->if(n==0&&p.canResume)"回信柜可以接着上次送" else if(n==0)"点一扇窗，选谁先唱" else "点红礼盒，帮小鹿送礼"
                     1 ->"下拉红礼盒，松手投向窗户"
 
                     2 -> if(n==0)"第一份选领奏，最后一份换结尾" else "向外拉铃，换个位置"
@@ -249,7 +253,7 @@ internal class Postmark(container:Entity){
             scaleVector=Vector3(1.493f,1.493f,1.493f)
             quaternion=spin(x=-.103).pico()
         }
-        show("鹿角快递  ·  冬夜星谷")
+        show("鹿角快递  ·  三封冬夜来信")
     }
     fun sync(p:Post)=show(hint(p))
     private fun show(text:String){
