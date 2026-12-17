@@ -1,0 +1,256 @@
+package art.yuletide.antlerpost.content
+
+import android.content.pm.ApplicationInfo
+import android.util.Log
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import art.yuletide.antlerpost.play.*
+import com.pico.spatial.core.ecs.*
+import com.pico.spatial.core.ecs.resource.*
+import com.pico.spatial.core.math.*
+import com.pico.spatial.tracking.hand.HandJoint
+import com.pico.spatial.tracking.hand.HandPose
+import com.pico.spatial.tracking.hand.HandTrackingProvider
+import com.pico.spatial.tracking.hmd.HMDTrackingProvider
+import com.pico.spatial.ui.foundation.content.SpatialView
+import com.pico.spatial.ui.foundation.gesture.TargetEntity
+import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
+import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
+import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
+import com.pico.spatial.ui.platform.LengthUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.*
+
+private class Street(private val mesh:Map<String,MeshResource>,val music:SpatialScore,private val debug:Boolean,
+                     private val arrival:Arrival?) {
+    val root=Entity()
+    private val scene=Entity()
+    private val valley=Entity()
+    private val movingRoot=valley.pose()
+    private var carriage=Z
+    private val game=Post(music::cue)
+    private val hands=DeliveryHands(game)
+    private val paint=enamel()
+    private val halo=Mist(false)
+    private val shade=Mist(true)
+    private val actors=ArrayList<Miniature>(game.toys.size)
+    private val hits=mutableMapOf<Long,String>()
+    private val instructions:Postmark
+    private var located=false
+    private var good=.0
+    private var elapsed=.0
+    private var guessed=false
+    private var closed=false
+    private var state:Phase?=null
+    private var priorTarget=-1
+    init{
+        root.addChild(scene)
+        scene.addChild(valley)
+        scene.enabled=false
+        val parents=mutableMapOf<String,Entity>()
+        for(part in game.toys) {
+            val obj=ModelEntity(mesh.getValue(part.shape),when {
+                isHalo(part.shape)->halo.material
+                part.shape=="softShade"->shade.material
+                else->paint
+            })
+            (parents[part.parent]?:if(part.aboard)scene else valley).addChild(obj)
+            parents[part.id]=obj
+            val actor=Miniature(obj,part)
+            actors.add(actor)
+            actor.sync()
+            when(part.id){
+                "tug0","tug1" -> hit(obj,part.id,V(.105,.131,.112),V(.0,-.038,.0))
+                "nose" -> hit(obj,"nose",V(.071,.069,.06))
+                "parcel" -> hit(obj,"parcel",V(.132,.131,.118),V(0.0,.011))
+                "reply" -> hit(obj,"reply",V(.139,.128,.124),V(0.0,.004))
+                "replyLid"->hit(obj,"reply",V(.119,.078,.113),V(.0,.022))
+                "tree" -> hit(obj,"tree",V(.196,.227,.188),V(0.0,.112))
+                "clock" -> hit(obj,"clock",V(.298,.856,.249),V(0.0,.477))
+                "spruce" -> hit(obj,"spruce",V(.531,.804,.462),V(.0,.418))
+                "train" -> hit(obj,"train",V(.194,.127,.107),V(.0,.037))
+                "wagon0","wagon1"->hit(obj,"train",V(.133,.106,.094),V(.0,.031))
+                "cubby"->hit(obj,"cubby",V(.124,.235,.112),V(.0,.109))
+                "fawn"->hit(obj,"fawn",V(.212,.265,.141),V(.0,.022))
+                "robin0"->hit(obj,"robin",V(.119,.101,.143),V(.0,.012))
+                "fox"->hit(obj,"fox",V(.119,.146,.163),V(.0,.077,.021))
+                "hare"->hit(obj,"hare",V(.102,.187,.101),V(.0,.086))
+                "postie"->hit(obj,"postie",V(.116,.187,.112),V(.0,.084))
+                "driftPile"->hit(obj,"snow",V(.19,.101,.136),V(.0,.031))
+                else->if(part.id.startsWith("railGem")){
+                    hit(obj,part.id,V(.064,.066,.042))
+                }else if(part.id.startsWith("replyNote")){
+                    hit(obj,part.id,V(.167,.118,.034))
+                }else if(part.id.startsWith("house")){
+                    hit(obj,part.id,V(.341,.529,.203),V(.0,.249,.004))
+                }
+            }
+        }
+        for(i in 0..1){
+            val button=Entity().also {scene.addChild(it);it.pose().position=V((i*2-1)*.29494,-.32547,-.51511).pico()}
+            hit(button,"sled$i",V(.066,.056,.033))
+        }
+        val pond=Entity().also {valley.addChild(it);it.pose().position=(Town.ice*Town.WORLD).pico()}
+        hit(pond,"rink",V(.362,.084,.158)*Town.WORLD)
+        instructions=Postmark(scene)
+        instructions.sync(game)
+        if(debug)Log.i("AntlerPost","Built "+actors.size+" actors from "+mesh.size+" meshes with "+hits.size+" targets")
+    }
+    private fun hit(e:Entity,key:String,extent:V,at:V=Z){
+        e.setName(key)
+        val shape=ShapeResource.createBox(extent.pico()).offsetByTranslation(at.pico())
+        e.components.set(CollisionComponent(listOf(shape),PhysicsMaterialResource()))
+        e.components.set(InteractableComponent())
+        hits[e.getUUID()]=key
+    }
+    private fun key(e:Entity?)=if(e==null||!located||closed)null else hits[e.getUUID()]
+    fun tap(e:Entity?)=key(e)?.let {hands.tap(it)}
+    fun drag(e:Entity?)=key(e)?.let {hands.drag(it)}
+    fun move(v:V)=hands.shift(v)
+    fun drop(cancel:Boolean)=hands.drop(cancel)
+    private fun fingers(h:HandPose?):Fingers?{
+        if(h==null)return null
+        fun local(k:HandJoint.Index)=h.handJoints.firstOrNull{it.index==k}?.let {
+            scene.convertPositionFrom(it.position,null).vec()
+        }
+        return Fingers(local(HandJoint.Index.INDEX_TIP)?:return null,
+            local(HandJoint.Index.THUMB_TIP)?:return null)
+    }
+    fun frame(dt:Double,head:HMDTrackingProvider,sensor:HandTrackingProvider) {
+        if(closed)return
+        elapsed+=dt
+        val eye=head.latestData.hmdPose
+        val valid=eye.position.y>.31f && eye.position.y.isFinite()
+        if(!located||guessed) {
+            good=if(valid)good+dt else 0.0
+            if(good>.118||(!located&&elapsed>1.14)){
+                val direction=eye.rotation.rotateVector(Vector3(0f,0f,-1f))
+                val yaw=if(valid)atan2(-direction.x,-direction.z) else 0f
+                val origin=if(valid)eye.position else Vector3(0f,1.33f,0f)
+                val anchor=Vector3(origin.x-.021f*sin(yaw),origin.y+.016f,origin.z-.021f*cos(yaw))
+                scene.pose().apply {
+                    position=root.convertPositionFrom(anchor,null)
+                    quaternion=root.convertRotationFrom(Quat(Vector3(0f,1f,0f),yaw),null)
+                }
+                scene.enabled=true;located=true;guessed=!valid
+                arrival?.retire()
+                if(debug)Log.i("AntlerPost","Placed stage, tracked="+valid)
+            }
+            if(!located)return
+        }
+        if(valid){
+            val pos=scene.convertPositionFrom(eye.position,null).vec()
+            val right=scene.convertRotationFrom(eye.rotation,null).rotateVector(Vector3(1f,0f,0f)).vec()
+            if(pos.sane()&&right.sane())music.listener=Listener(pos,right,game.ride.origin)
+        }
+        val h=sensor.latestData
+        hands.sample(fingers(h.left),fingers(h.right),dt)
+        game.update(if(game.inConcert)music.animationStep(game.songTime,dt) else dt)
+        if(carriage!=game.ride.origin){
+            carriage=game.ride.origin
+            movingRoot.position=(carriage*(-Town.WORLD)).pico()
+        }
+        for(i in actors.indices)actors[i].sync()
+        instructions.sync(game)
+        if(debug&&(game.phase!=state||priorTarget!=game.target)){
+            state=game.phase;priorTarget=game.target
+            Log.i("AntlerPost","Phase "+game.phase+" target="+game.target+" route="+game.order.joinToString("")+" extras="+game.discovered.count{it})
+        }
+    }
+    fun pause(paused:Boolean){
+        if(paused)hands.interrupt()
+        music.pause(paused)
+    }
+    fun close(){
+        if(closed)return
+        closed=true;hands.interrupt();music.close()
+        runCatching{scene.enabled=false}
+        instructions.close()
+        arrival?.close()
+        mesh.values.forEach {runCatching {it.close()}}
+        runCatching{paint.close()}
+        shade.close();halo.close()
+    }
+}
+
+@Composable
+internal fun HomeStage(){
+    val host=LocalContext.current
+    val app=host.applicationContext
+    val meters=LocalPhysicalLengthConverter.current
+    val life=LocalLifecycleOwner.current.lifecycle
+    val head=remember { HMDTrackingProvider() }
+    val hands=remember { HandTrackingProvider() }
+    var stage by remember { mutableStateOf<Street?>(null) }
+    var playing by remember { mutableStateOf(life.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(life){
+        val observer=LifecycleEventObserver { _, event ->
+            if(event==Lifecycle.Event.ON_START)playing=true
+            if(event==Lifecycle.Event.ON_STOP)playing=false
+        }
+        life.addObserver(observer)
+        head.start();hands.start()
+        onDispose {
+            life.removeObserver(observer)
+            hands.stop();head.stop();stage?.close()
+        }
+    }
+    SpatialView(modifier=Modifier.fillMaxSize()
+        .pointerInput(stage){
+            detectSpatialTapGesture(host,targetedToEntity=TargetEntity.any()){stage?.tap(it.targetEntity)}
+        }.pointerInput(stage,meters){
+            val step=meters.dpToLength(1.dp,LengthUnit.Meters)/density
+            detectSpatialDragGesture(host,targetedToEntity=TargetEntity.any(),
+                onDragStart={_,event->stage?.drag(event.targetEntity)},
+                onDragEnd={stage?.drop(false)},onDragCancel={stage?.drop(true)}){
+                val d=it.dragAmount
+                stage?.move(V((d.x*step).toDouble(),(-d.y*step).toDouble(),(-d.z*step).toDouble()))
+            }
+        }
+    ){content,_ ->
+        val debug=(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE)!=0
+        val stamp=android.os.SystemClock.elapsedRealtime()
+        val (buffer,bank)=withContext(Dispatchers.IO){
+            app.assets.open("toys.bin").use{it.readBytes()} to readMusic(app)
+        }
+        if(debug)Log.i("AntlerPost","Loaded "+buffer.size+" bytes in "+(android.os.SystemClock.elapsedRealtime()-stamp)+" ms")
+        val opening=Entity()
+        content.addEntity(opening)
+        var arrival:Arrival?=null
+        val shapes=try{
+            buildMiniatures(buffer){loaded,fraction->
+                if(arrival==null)arrival=Arrival(opening,loaded)
+                arrival?.advance(head,fraction)
+            }
+        }catch(failure:Throwable){
+            arrival?.close()
+            throw failure
+        }
+        if(debug)Log.i("AntlerPost","Native meshes ready in "+(android.os.SystemClock.elapsedRealtime()-stamp)+" ms")
+        val music=SpatialScore(bank,debug)
+        val street=Street(shapes,music,debug,arrival)
+        content.addEntity(street.root)
+        music.start()
+        stage=street
+    }
+    LaunchedEffect(stage,playing){
+        val town=stage?:return@LaunchedEffect
+        town.pause(!playing)
+        if(playing){
+            var previous=withFrameNanos{it}
+            while(true){
+                val now=withFrameNanos{it}
+                town.frame(((now-previous)*1e-9).coerceIn(.0001,.37),head,hands)
+                previous=now
+            }
+        }
+    }
+}

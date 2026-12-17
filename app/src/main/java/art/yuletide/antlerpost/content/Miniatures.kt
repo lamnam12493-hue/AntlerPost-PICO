@@ -1,0 +1,254 @@
+package art.yuletide.antlerpost.content
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Shader
+import android.graphics.Typeface
+import art.yuletide.antlerpost.play.*
+import com.pico.spatial.core.ecs.*
+import com.pico.spatial.core.ecs.resource.*
+import com.pico.spatial.core.math.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.*
+
+internal fun V.pico()=Vector3(x.toFloat(),y.toFloat(),z.toFloat())
+internal fun Vector3.vec()=V(x.toDouble(),y.toDouble(),z.toDouble())
+internal fun Spin.pico()=Quat(x.toFloat(),y.toFloat(),z.toFloat(),w.toFloat())
+internal fun Entity.pose()=components.get<TransformComponent>()?:TransformComponent().also {components.set(it)}
+internal fun enamel(translucent:Boolean=false)=
+    UnlitMaterial.create(if(translucent)BlendingMode.TRANSPARENT else BlendingMode.OPAQUE).apply{
+        setBaseColor(Color4(1f,1f,1f,1f))
+        setCullingMode(MaterialCullingMode.NONE)
+        setApplyToneMapping(false)
+        if(translucent)setDepthWrite(false)
+    }
+
+internal fun isHalo(id:String)=id.startsWith("glare")||id.startsWith("aura")
+
+/** Radial light and contact shadows use shared, tiny textures. Opaque geometry
+ * still uses a single unlit material with the ray-traced colour per vertex. */
+internal class Mist(val shadow:Boolean){
+    private val texture:TextureResource
+    val material:UnlitMaterial
+    init{
+        val w=96
+        val values=IntArray(w*w){k->
+            val x=(k%w+.5)*2/w-1
+            val y=(k/w+.5)*2/w-1
+            val d=hypot(x,y)
+            val f=if(shadow).49*(1-smooth((d-.08)/.92))
+                else (.67*exp(-3.86*d)+.212*exp(-49*d*d)+.32*exp(-1.84*d))*(1-smooth((d-.634)/.366))
+            // Bitmap premultiplies ARGB before upload. Put the additive
+            // falloff in RGB once to retain the thin luminous tails.
+            val a=if(shadow)(255*f.unit()).roundToInt() else 255
+            val l=if(shadow)255 else (255*(.783*f.unit()).pow(.49)).roundToInt()
+            (a shl 24) or (l shl 16) or (l shl 8) or l
+        }
+        val pixels=Bitmap.createBitmap(values,w,w,Bitmap.Config.ARGB_8888)
+        texture=TextureResource.create(pixels).apply{toGlobal()}
+        material=UnlitMaterial.create(if(shadow)BlendingMode.TRANSPARENT else BlendingMode.ADD).apply{
+            setCullingMode(MaterialCullingMode.NONE)
+            setApplyToneMapping(false)
+            setBaseColor(Color4(1f,1f,1f,1f))
+            setBaseColorTexture(texture)
+            setDepthWrite(false)
+        }
+    }
+    fun close(){
+        runCatching{material.close()}
+        runCatching{texture.close()}
+    }
+}
+
+/** Little-endian directly uploadable meshes. Bounds, sRGB conversion and
+ * UVs are prepared offline. No loops over millions of vertices at startup. */
+internal suspend fun buildMiniatures(file:ByteArray, advance:(Map<String,MeshResource>,Double)->Unit): Map<String,MeshResource>{
+    val b=ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN)
+    require(b.int==0x364c4f50)
+    val resources=linkedMapOf<String,MeshResource>()
+    try{
+        val total=b.int
+        require(total in 1..1536)
+        repeat(total){
+            val length=b.int
+            require(length in 1..112)
+            val key=String(ByteArray(length).also{b.get(it)},Charsets.US_ASCII)
+            val count=b.int
+            val n=b.int
+            require(count in 1..65535&&n in 3..1048576&&n%3==0&&!resources.containsKey(key))
+            val bounds=BoundingBox(Vector3(b.float,b.float,b.float),Vector3(b.float,b.float,b.float))
+            val textured=isHalo(key)||key=="softShade"
+            val stride=if(textured)24 else 16
+            val source=b.position()
+            val offset=source+count*stride
+            require(offset+2*n<=file.size)
+            resources[key]=RawMeshDescriptorBuilder().use { builder ->
+                builder.streamLayout(RawMeshStreamLayout(bufferSlot=0,stride=stride))
+                    .streamAttribute(RawMeshStreamAttribute(MeshVertexAttribute.POSITION,MeshVertexAttributeType.FLOAT3))
+                    .streamAttribute(RawMeshStreamAttribute(MeshVertexAttribute.COLOR,MeshVertexAttributeType.UBYTE4,
+                        isNormalized=true,recordByteOffset=12))
+                if(textured)builder.streamAttribute(RawMeshStreamAttribute(MeshVertexAttribute.UV0,MeshVertexAttributeType.FLOAT2,recordByteOffset=16))
+                builder.vertexCount(count).indexCount(n).indexType(MeshIndexSizeType.UNSIGNED_SHORT)
+                    .boundingBox(bounds).addSubMesh(indexStart=0,indexCount=n,materialIndex=0,name=key)
+                    .build().use { spec ->
+                        RawMesh.create(spec).use { raw ->
+                            check(raw.populateVertexBuffer(0){out->
+                                out.put(file,source,stride*count);true
+                            })
+                            check(raw.populateIndicesBuffer{out->out.put(file,offset,n*2);true})
+                            MeshResource.createWithRawMesh(raw,key)
+                        }
+                    }
+            }
+            b.position(offset+2*n)
+            if(resources.size>=8 && ((resources.size-8)%4==0||resources.size==total)){
+                advance(resources,resources.size.toDouble()/total)
+                // Give the main dispatcher a chance to commit the previous
+                // batch and handle input/lifecycle events during cold start.
+                kotlinx.coroutines.delay(1)
+            }
+        }
+        check(!b.hasRemaining())
+        return resources
+    }catch(ex:Throwable){
+        resources.values.forEach{runCatching{it.close()}}
+        throw ex
+    }
+}
+
+internal class Miniature(val entity:Entity,private val toy:Toy) {
+    private val transform=entity.pose()
+    private var enabled=true
+    private var oldPosition:V?=null
+    private var oldRotation:Spin?=null
+    private var oldScale:V?=null
+    private var applied=-1.0
+    fun sync(){
+        if(enabled!=toy.shown){enabled=toy.shown;entity.enabled=enabled}
+        if(!enabled)return
+        val m=toy.magnification
+        if(oldPosition!=toy.p||applied!=m){oldPosition=toy.p;transform.position=(toy.p*m).pico()}
+        if(oldRotation!=toy.rot){oldRotation=toy.rot;transform.quaternion=toy.rot.pico()}
+        if(oldScale!=toy.size||applied!=m){oldScale=toy.size;transform.scaleVector=(toy.size*m).pico()}
+        applied=m
+    }
+}
+
+/** Physical caption affixed to the sleigh rather than a head-locked overlay. */
+internal class Postmark(container:Entity){
+    private val paper=enamel(true)
+    private val mesh=MeshResource.createWithMeshModel(MeshModel(
+        listOf(Vector3(-.216f,-.024f,0f),Vector3(.216f,-.024f,0f),Vector3(.216f,.024f,0f),Vector3(-.216f,.024f,0f)),
+        listOf(0,1,2,0,2,3),
+        uv0=listOf(Vector2(0f,0f),Vector2(1f,0f),Vector2(1f,1f),Vector2(0f,1f))
+    ),name="Postmark")
+    private val labels=mutableMapOf<String,TextureResource>()
+    private val sign=ModelEntity(mesh,paper).apply{
+        setName("AntlerPostmark")
+        container.addChild(this)
+        pose().position=Vector3(.0f,-.303f,-.442f)
+        pose().scaleVector=Vector3(.634f,.634f,.634f)
+        pose().quaternion=spin(x=-.601).pico()
+    }
+    private var current=""
+    private val names=listOf("姜饼烤坊","雪兔邮局","圣诞玩具坊","企鹅冰鞋铺","小熊糖果铺","狐狸制琴坊","猫头鹰观星台","猫咪星灯铺")
+    private val instruments=listOf("马林巴","拨弦","八音盒","长笛","单簧管","小提琴","钟琴","竖琴")
+    private val extra=listOf("松树","大钟","雪地","冰面","刺猬号邮车","星空","屋檐","邮差的帽檐","桥上的雪兔","追毛线的小狐狸","林间的驯鹿","提灯的小白熊","知更鸟")
+    private val stories=listOf("松树抖落了金铃铛","咕咕鸟出来报时啦","雪人戴上了礼物帽","礼盒跳起了冰上舞","刺猬号冒出爱心蒸汽","星星划过了小镇","屋檐上的雪滑下来啦","邮差飞帽敬了个礼","雪兔蹦出了一串爱心","小狐狸追着毛线转了个圈","驯鹿跳起来摇响颈铃","白熊举起灯笼鞠了个躬","知更鸟在空中唱和")
+    private fun hint(p:Post):String {
+        val n=p.order.size
+        if(p.choir.paired&&p.choir.pairAge>.47&&!p.inConcert&&(p.phase==Phase.READY||p.phase==Phase.TREE||p.phase==Phase.GIFT)){
+            return "两扇窗的和弦，结成了一朵雪花"
+        }
+        if(p.rail.age<1.091&&p.rail.last>=0&&(p.phase==Phase.READY||p.phase==Phase.TREE)){
+            return names[p.rail.last]+"  ·  "+instruments[p.rail.last]+"回应你了"
+        }
+        if(p.phase==Phase.READY){
+            if(p.ride.moving)return "滑向"+listOf("姜饼弯","松灯坡","鹿角邮站","雪兔桥","冰糖湾")[p.ride.stop+2]
+            if(p.ride.sinceRing<1.29)return when(p.ride.motif){
+                1->"雪晶铃 · 试试另一只手"
+                2->"星光铃 · 试试另一只手"
+                else->"双铃合奏 · 落下星星雪"
+            }
+        }
+        return when(p.phase){
+            Phase.PULL,Phase.ASSIST,Phase.FLY->when(val i=p.target){
+                in 0..7 -> if(p.lit[i])names[i]+"  ·  再听一遍" else names[i]+"  ·  "+instruments[i]
+                -1 -> "轻拉投前排，多拉一点投后排"
+                else->"飞向"+extra[Town.extra(i)]
+            }
+            Phase.THANKS -> "全镇的回礼飞来啦"
+            Phase.GIFT -> "捏住蝴蝶结，拉开回礼"
+            Phase.OPEN -> "八扇窗，一首圣诞歌"
+            Phase.TREE -> when {
+                p.held.isNotEmpty() -> "松手，把树留在这里"
+                p.inConcert&&p.songTime>9.82 -> "圣诞快乐"
+                p.inConcert||p.lastNote<1.53 -> names[p.singer]+"  ·  "+instruments[p.singer]
+                p.songTime in 19.0..24.0 -> "回头点一封信，重听它的小节"
+                else -> "拖树摆放，点树重听，碰鼻子重玩"
+            }
+            else->when{
+                p.lastHit>=8 && (p.phase==Phase.LAND||p.age<1.48)->stories[Town.extra(p.lastHit)]
+                p.singer>=0&&p.lastNote<1.79->names[p.singer]+"  ·  "+instruments[p.singer]
+                n>1&&n%2==0&&p.age in 1.12..5.2 &&p.lastHit<8 -> "两边各拨一下，召来星光雪花"
+                n>0&&p.age in 1.12..5.2 &&p.lastHit<8 -> "拨一拨鹿角旁的小礼物，听谁回应"
+                n>0&&p.age in 5.2..8.9 -> "回头看看，信柜里多了回信"
+                n==0||p.age>9 -> when((p.age/4.6).toInt()%5) {
+                    0 ->"捏住礼盒往下拉，松手送礼"
+                    1 ->"轻拉投前排，多拉一点投后排"
+                    2 -> "点两旁的铃，向外拉铃换个位置"
+                    3 -> "一只手拉礼盒，另一只手敲铃"
+                    else -> "也可以点雪屋，帮小鹿送礼"
+                }
+                n==7 -> "还剩一家，找找金星星"
+                else -> "点亮了 "+n+" / 8  ·  碰亮窗重听"
+            }
+        }
+    }
+    private fun texture(label:String):TextureResource {
+        val b=Bitmap.createBitmap(864,96,Bitmap.Config.ARGB_8888)
+        val c=Canvas(b)
+        val ink=Paint(Paint.ANTI_ALIAS_FLAG)
+        ink.shader=LinearGradient(0f,0f,0f,96f,0xf7184362.toInt(),0xf4091e3b.toInt(),Shader.TileMode.CLAMP)
+        c.drawRoundRect(4f,4f,860f,92f,39f,39f,ink)
+        ink.shader=null;ink.color=0xffffce7c.toInt()
+        ink.style=Paint.Style.STROKE;ink.strokeWidth=2.5f
+        c.drawRoundRect(7f,7f,857f,89f,35f,35f,ink)
+        ink.style=Paint.Style.FILL
+        for(x in listOf(52f,812f)){
+            val path=Path().apply{moveTo(x,31f);lineTo(x+9f,48f);lineTo(x,65f);lineTo(x-9f,48f);close()}
+            c.drawPath(path,ink)
+        }
+        ink.textAlign=Paint.Align.CENTER;ink.typeface=Typeface.DEFAULT_BOLD
+        ink.textSize=44f;ink.color=0xfffff3ce.toInt()
+        if(ink.measureText(label)>702f)ink.textSize*=702f/ink.measureText(label)
+        val metrics=ink.fontMetrics
+        c.drawText(label,432f,47.5f-(metrics.ascent+metrics.descent)*.5f,ink)
+        return TextureResource.create(b).apply { toGlobal() }
+    }
+    fun opening(){
+        sign.pose().apply {
+            position=Vector3(.0f,-.149f,-1.041f)
+            scaleVector=Vector3(1.493f,1.493f,1.493f)
+            quaternion=spin(x=-.103).pico()
+        }
+        show("鹿角快递  ·  冬夜星谷")
+    }
+    fun sync(p:Post)=show(hint(p))
+    private fun show(text:String){
+        if(text==current)return
+        paper.setBaseColorTexture(labels.getOrPut(text){texture(text)})
+        current=text
+    }
+    fun close() {
+        labels.values.forEach{runCatching{it.close()}}
+        labels.clear()
+        runCatching{mesh.close()}
+        runCatching{paper.close()}
+    }
+}
