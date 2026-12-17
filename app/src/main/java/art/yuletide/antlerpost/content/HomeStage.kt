@@ -2,6 +2,7 @@ package art.yuletide.antlerpost.content
 
 import android.content.pm.ApplicationInfo
 import android.util.Log
+import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -30,7 +31,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.*
 
 private class Street(private val mesh:Map<String,MeshResource>,val music:SpatialScore,private val debug:Boolean,
-                     private val arrival:Arrival?) {
+                     private val arrival:Arrival?, private val desk:Desk, private val openDesk:()->Unit) {
     val root=Entity()
     private val scene=Entity()
     private val valley=Entity()
@@ -101,6 +102,7 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         val pond=Entity().also {valley.addChild(it);it.pose().position=(Town.ice*Town.WORLD).pico()}
         hit(pond,"rink",V(.362,.084,.158)*Town.WORLD)
         instructions=Postmark(scene)
+        hit(instructions.sign,"mailbox",V(.43,.048,.012))
         instructions.sync(game)
         if(debug)Log.i("AntlerPost","Built "+actors.size+" actors from "+mesh.size+" meshes with "+hits.size+" targets")
     }
@@ -112,7 +114,12 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         hits[e.getUUID()]=key
     }
     private fun key(e:Entity?)=if(e==null||!located||closed)null else hits[e.getUUID()]
-    fun tap(e:Entity?)=key(e)?.let {hands.tap(it)}
+    fun tap(e:Entity?)=key(e)?.let {
+        if(it=="mailbox" && game.held.isEmpty()){
+            if(debug)Log.i("AntlerPost","Desk open")
+            openDesk()
+        } else hands.tap(it)
+    }
     fun drag(e:Entity?)=key(e)?.let {hands.drag(it)}
     fun move(v:V)=hands.shift(v)
     fun drop(cancel:Boolean)=hands.drop(cancel)
@@ -154,6 +161,7 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         val h=sensor.latestData
         hands.sample(fingers(h.left),fingers(h.right),dt)
         game.update(if(game.inConcert)music.animationStep(game.songTime,dt) else dt)
+        desk.sync(game,dt)?.let { if(debug)Log.i("AntlerPost","Desk delivered $it") }
         if(carriage!=game.ride.origin){
             carriage=game.ride.origin
             movingRoot.position=(carriage*(-Town.WORLD)).pico()
@@ -171,7 +179,7 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
     }
     fun close(){
         if(closed)return
-        closed=true;hands.interrupt();music.close()
+        closed=true;desk.detach();hands.interrupt();music.close()
         runCatching{scene.enabled=false}
         instructions.close()
         arrival?.close()
@@ -182,7 +190,8 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
 }
 
 @Composable
-internal fun HomeStage(){
+internal fun HomeStage(desk:Desk){
+    val nav=LocalSpatialNavigator.current
     val host=LocalContext.current
     val app=host.applicationContext
     val meters=LocalPhysicalLengthConverter.current
@@ -236,7 +245,7 @@ internal fun HomeStage(){
         }
         if(debug)Log.i("AntlerPost","Native meshes ready in "+(android.os.SystemClock.elapsedRealtime()-stamp)+" ms")
         val music=SpatialScore(bank,debug)
-        val street=Street(shapes,music,debug,arrival)
+        val street=Street(shapes,music,debug,arrival,desk){ nav.openWindowContainer(Desk.MAIL,"mail") }
         content.addEntity(street.root)
         music.start()
         stage=street

@@ -322,7 +322,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         val relative=to-ride.origin
         return arc(from,relative,u,lift)+V(.0,.0,(relative.z-from.z)*.55*u*(1-u))
     }
-    private fun canRepeat() = time-lastPhrase >= (if(measure==0)4 else 3)*Town.TICK-.012
+    internal fun canRepeat() = time-lastPhrase >= (if(measure==0)4 else 3)*Town.TICK-.012
     private fun arrival(){
         go(Phase.LAND);fling=time;cheer=time;lastHit=target;repeated=false;ride.landed(end)
         if(target !in 0 until COUNT){

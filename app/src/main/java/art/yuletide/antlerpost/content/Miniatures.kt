@@ -148,7 +148,7 @@ internal class Postmark(container:Entity){
         uv0=listOf(Vector2(0f,0f),Vector2(1f,0f),Vector2(1f,1f),Vector2(0f,1f))
     ),name="Postmark")
     private val labels=mutableMapOf<String,TextureResource>()
-    private val sign=ModelEntity(mesh,paper).apply{
+    val sign=ModelEntity(mesh,paper).apply{
         setName("AntlerPostmark")
         container.addChild(this)
         pose().position=Vector3(.0f,-.303f,-.442f)
@@ -156,8 +156,8 @@ internal class Postmark(container:Entity){
         pose().quaternion=spin(x=-.601).pico()
     }
     private var current=""
-    private val names=listOf("姜饼烤坊","雪兔邮局","圣诞玩具坊","企鹅冰鞋铺","小熊糖果铺","狐狸制琴坊","猫头鹰观星台","猫咪星灯铺")
-    private val instruments=listOf("马林巴","拨弦","八音盒","长笛","单簧管","小提琴","钟琴","竖琴")
+    private val names=addresses
+    private val instruments=voices
     private val extra=listOf("松树","大钟","雪地","冰面","刺猬号邮车","星空","屋檐","邮差的帽檐","桥上的雪兔","追毛线的小狐狸","林间的驯鹿","提灯的小白熊","知更鸟")
     private val stories=listOf("松树抖落了金铃铛","咕咕鸟出来报时啦","雪人戴上了礼物帽","礼盒跳起了冰上舞","刺猬号冒出爱心蒸汽","星星划过了小镇","屋檐上的雪滑下来啦","邮差飞帽敬了个礼","雪兔蹦出了一串爱心","小狐狸追着毛线转了个圈","驯鹿跳起来摇响颈铃","白熊举起灯笼鞠了个躬","知更鸟在空中唱和")
     private fun hint(p:Post):String {
@@ -220,15 +220,16 @@ internal class Postmark(container:Entity){
         ink.style=Paint.Style.STROKE;ink.strokeWidth=2.5f
         c.drawRoundRect(7f,7f,857f,89f,35f,35f,ink)
         ink.style=Paint.Style.FILL
-        for(x in listOf(52f,812f)){
-            val path=Path().apply{moveTo(x,31f);lineTo(x+9f,48f);lineTo(x,65f);lineTo(x-9f,48f);close()}
-            c.drawPath(path,ink)
-        }
+        val welcome=label.startsWith("鹿角快递")
         ink.textAlign=Paint.Align.CENTER;ink.typeface=Typeface.DEFAULT_BOLD
+        if(!welcome){
+            c.drawRoundRect(20f,16f,190f,80f,30f,30f,ink)
+            ink.color=0xff103149.toInt();ink.textSize=38f
+            c.drawText("回信柜",105f,47.5f-(ink.ascent()+ink.descent())*.5f,ink)
+        }
         ink.textSize=44f;ink.color=0xfffff3ce.toInt()
-        if(ink.measureText(label)>702f)ink.textSize*=702f/ink.measureText(label)
-        val metrics=ink.fontMetrics
-        c.drawText(label,432f,47.5f-(metrics.ascent+metrics.descent)*.5f,ink)
+        if(ink.measureText(label)>622f)ink.textSize*=622f/ink.measureText(label)
+        c.drawText(label,if(welcome)432f else 516f,47.5f-(ink.ascent()+ink.descent())*.5f,ink)
         return TextureResource.create(b).apply { toGlobal() }
     }
     fun opening(){
