@@ -11,13 +11,24 @@ class Evening(private val post:Post,private val dome:Toy){
     private val flurries=List(3){post.item("flakeField$it")}
     private val plumes=Hearths.stacks.mapIndexed { i,_ -> post.item("chimneySmoke$i","auraSteam") }
     private val spillage=List(8){i->post.item("candleFloor$i","auraOrb4","house$i")}
+    private val reflection=List(3){j->post.item("lakeLight$j",listOf("auraOrb4","auraOrb3","auraOrb0")[j])}
     fun pose(t:Double,beat:Double){
-        val warm=post.order.size/8.0
+        val lights=post.lighting
+        val warm=lights.stars
         dome.pose(Z,spin(y=.103*sin(t*.258)+.051*sin(t*.073),z=.009*sin(t*.421)))
         wind.pose(V(.0,.017+.041*sin(t*.316),.0),spin(y=.176*sin(.171*t)))
-        val intro=if(post.inConcert && post.finale!=Finale.HEARTH)
-            smooth((post.songTime-5.37)/.69)*(1-smooth((post.songTime-11.37)/1.56)) else .0
-        val rise=(if(post.inConcert) .07*beat else .0)+.59*intro
+        val rise=.62*lights.aurora+.18*lights.train-.086*lights.hearth
+        // Small reflected streaks skim the rink. Their drift is much slower
+        // than the melodic ornaments high above the roofline.
+        for(j in reflection.indices){
+            val strength=when(j){0->lights.hearth;1->lights.aurora;else->lights.train}
+            if(strength<.022){reflection[j].shown=false;continue}
+            val x=when(j){0->-.071;1->.04*sin(.83*t);else->.274*(lights.track-.5)}
+            val span=when(j){0->8.5;1->14.6;else->7.2}
+            val depth=if(j==1)16.2 else 9.4
+            reflection[j].pose3(Town.ice+V(x,.011,-.012+.018*cos(t*1.55)),spin(-1.565,.259),
+                V(span*(1.0+.08*sin(t*1.33)),depth,1.0)*strength)
+        }
         // Inset the entire curtain, preserving angular size even at its highest swell.
         val inset=.836
         curtains.pose3(V(.0,.491*sin(.314*t)+.331*warm+rise,.0)*inset,
@@ -39,8 +50,8 @@ class Evening(private val post:Post,private val dome:Toy){
         for(i in spillage.indices){
             val on=post.lit[i]
             if(!on){spillage[i].shown=false;continue}
-            val glimmer=.268*post.skyScore.level[i]
-            val flicker=1.0+.058*sin(3.721*t+i)+glimmer
+            val glimmer=lights.pools[i]
+            val flicker=(.691+.034*sin(2.18*t+i)+.709*glimmer)*smooth(glimmer/.22)
             spillage[i].pose3(V(Valley.offsets[i],.017,.207),spin(-1.494),
                 V(15.769*flicker,11.118*flicker,1.0))
         }

@@ -1,0 +1,325 @@
+package art.yuletide.antlerpost.play
+
+import kotlin.math.*
+
+/** A turn at the post office is an interlude. Deliveries, friends and the
+ * completed concert are never manufactured or consumed in this room. */
+internal class SnowMail(private val p:Post){
+    companion object {
+        const val START=0
+        const val REPEAT=1
+        const val LEAVE=2
+        const val LAST=3
+        const val RETRY=4
+        val emblem=V(.0,.178,.539)
+        val cup=V(.249,-.094,.538)
+        val weight=V(-.242,-.091,.536)
+        val pen=V(.0,-.104,.533)
+        val paper=V(.116,-.109,.527)
+        fun shelf(i:Int)=V((1.5-i%4)*.134762,if(i<4).0733 else -.0467,.564)
+        private val soundMap=intArrayOf(-12,-8,-5,0,-10,-5,-3,4)
+        private val companion=intArrayOf(1,5,0,4,3)
+        private val root=intArrayOf(0,-5,-3,-8,-12)
+        private val options=arrayOf("0145","2637")
+
+        private val objectKeys=listOf("warmCup","postScale","quill","paperStack")
+    }
+    enum class Step { QUIET, CALL, YOURS, DUET, SENT }
+    var step=Step.QUIET; private set
+    val active get()=step!=Step.QUIET
+    var turn=0;private set
+    var saved="";private set
+    var previous:BellSong?=null;private set
+    var call=BellSong.invitation(0,null);private set
+    var foreign=false;private set
+    var replaying=false;private set
+    var matched=false;private set
+    var answer="";private set
+    var cursor=0;private set
+    var front=false;private set
+    var noticedAt=-1000.0;private set
+    var openedAt=-1000.0;private set
+    var changedAt=-1000.0;private set
+    val age get()=p.time-changedAt
+    val voice get()=call.voice
+    val sender get()=WinterPost.animals[voice]
+    val nextSender get()=WinterPost.animals[turn%5]
+    private var question=""
+    val prompt get()=if(foreign)"有人把一小段旋律寄给了你。" else question
+    val response get()=if(replaying)"雪镇还记得，你上次唱给它的歌。" else WinterPost.answer(voice,matched)
+    private var gaps=""
+    private var due=0.0
+    private var lastAnswer=-10.0
+    private var score=call
+    private val pressed=DoubleArray(8){-1000.0}
+    private val accents=DoubleArray(2){-1000.0}
+    private val eggs=DoubleArray(4){-1000.0}
+    var recentKey=-1;private set
+    var last=-1000.0;private set
+    var note="";private set
+    private var musicBox=""
+    private var repeatIndex=0
+    private var unroll=0.0
+    private var notes=""
+    val sample get()=notes
+    var partyAt=-1000.0;private set
+    private var gathered=0
+    private var repriseIndex=-1
+    private val illustration=PostOfficeArt(p,this)
+    val heart get()=if(step==Step.DUET)min(1.0,age/1.02) else if(step==Step.SENT)1.0 else 0.0
+    val glowKey get()=when {
+        step==Step.YOURS && p.time-max(changedAt,lastAnswer)>2.35 -> call.key(answer.length)
+        else->-1
+    }
+    val focusSide get()=if(glowKey>=0)BellSong.side(glowKey) else -1
+    fun since(i:Int)=p.time-pressed[i]
+    fun sideAge(i:Int)=p.time-accents[i]
+    fun sinceProp(i:Int)=p.time-eggs[i]
+    fun recent(i:Int)=since(i)<1.32
+    fun popAt(i:Int):Double {
+        val hit=pulse(since(i),.41)
+        val lead=if(i==glowKey).48+.29*sin(p.time*5.3) else .0
+        val hover=if(active).088+.079*cos(p.time*3.37-i*1.1) else .0
+        return max(hit,max(lead,hover))
+    }
+    fun restore(s:String){
+        if(s.length !in 8..22)return
+        val count=s.substringBefore(':')
+        if(count.any{it !in '0'..'9'} || count.startsWith('0'))return
+        val n=count.toIntOrNull()?:return
+        if(n !in 1..999999)return
+        val song=BellSong.read(s.substringAfter(':',""))?:return
+        previous=song;turn=n;saved="$turn:"+song.code
+    }
+    fun clear(){
+        step=Step.QUIET;note="";notes="";musicBox="";recentKey=-1;last=-1000.0
+        accents.fill(-1000.0);pressed.fill(-1000.0);eggs.fill(-1000.0)
+        gathered=0;partyAt=-1000.0;repriseIndex=-1
+        answer="";gaps="";foreign=false;replaying=false;matched=false
+    }
+    private fun canOpen()=p.atRest&& !p.ride.moving
+    private fun phase(value:Step){step=value;changedAt=p.time;cursor=0}
+    private fun start(song:BellSong,guest:Boolean=false):Boolean{
+        if(!active && !canOpen())return false
+        p.stopFinding()
+        if(step==Step.QUIET||step==Step.SENT)question=WinterPost.question(turn)
+        call=song;foreign=guest;replaying=false;matched=false
+        note="";answer="";gaps="";musicBox="";lastAnswer=-10.0
+        last=-1000.0;partyAt=-1000.0
+        pressed.fill(-1000.0);accents.fill(-1000.0)
+        p.sound("stop",Z,1.0,1.0)
+        p.sound("flutter",if(front)Post.home else emblem*Town.WORLD,.39,1.12)
+        openedAt=p.time
+        phase(Step.CALL);due=p.time+.91
+        return true
+    }
+    fun received(code:String):Boolean {
+        val incoming=BellSong.read(code)?:return false
+        if(!canOpen())return false
+        front=false;return start(incoming,true)
+    }
+    fun seated(key:Int):Boolean{
+        val inSeat= !active && (key==START||key==LAST)
+        if(inSeat && (!canOpen() || key==LAST && previous==null))return false
+        if(inSeat)front=true
+        return command(key)
+    }
+    fun command(key:Int):Boolean{
+        return when(key){
+            START->if(active && step!=Step.SENT)false else start(BellSong.invitation(turn,previous))
+            REPEAT->when(step){
+                Step.CALL,Step.YOURS->start(call,foreign)
+                Step.SENT->{duet(score);true}
+                else->false
+            }
+            LEAVE->{
+                if(!active)return false
+                p.sound("stop",Z,1.0,1.0)
+                p.sound("pluck",Post.home,.31,.92)
+                phase(Step.QUIET);note="";recentKey=-1;last=-1000.0
+                pressed.fill(-1000.0);accents.fill(-1000.0)
+                true
+            }
+            LAST->{
+                val old=previous?:return false
+                if(!canOpen())return false
+                clear();p.stopFinding();musicBox="";call=old;answer=old.tune;foreign=false
+                openedAt=p.time;replaying=true;matched=false;duet(old);true
+            }
+            RETRY->if(step==Step.SENT)start(call,foreign) else false
+            5,6->if(step==Step.YOURS){side(key-5);true}else false
+            else->false
+        }
+    }
+    fun side(side:Int){
+        if(side !in 0..1||step!=Step.YOURS)return
+        val i=call.key(answer.length)
+        val k=if(BellSong.side(i)==side)i else options[side][(voice+answer.length)%4]-'0'
+        write(k)
+    }
+    /** Sky bells choose the nearest note on their side. The physical grid
+     * doubles as eight playable keys, which also change the timbre. */
+    private fun ring(key:Int,gain:Double=.68,companionKey:Int=-1){
+        val t=p.time
+        recentKey=key;last=t;pressed[key]=t;accents[BellSong.side(key)]=t
+        val rate=2.0.pow(soundMap[key]/12.0)
+        val at=if(front && active)p.ride.hand(BellSong.side(key)) else shelf(key)*Town.WORLD
+        p.sound("railkey$key",at,gain,rate)
+        if(companionKey>=0) {
+            val lead=companion[companionKey]
+            val pitch=if(soundMap[key]>=-3)soundMap[key]-12 else soundMap[key]+12
+            p.sound("railkey$lead",if(front)Post.home else emblem*Town.WORLD,.35,2.0.pow(pitch/12.0))
+        }
+    }
+    private fun write(key:Int){
+        if(step!=Step.YOURS || p.time-lastAnswer<.092)return
+        if(answer.isNotEmpty())gaps+=BellSong.beat(p.time-lastAnswer)
+        lastAnswer=p.time;answer+=('0'+key)
+        ring(key,.77)
+        if(answer.length==call.tune.length){
+            val song=BellSong(voice,answer,gaps)
+            matched=call.sides==song.sides
+            previous=song
+            turn=if(turn>=999999)5 else turn+1
+            saved="$turn:"+song.code
+            duet(song)
+        }
+    }
+    private fun duet(song:BellSong){
+        score=song
+        phase(Step.DUET);due=p.time+.542
+    }
+    private fun prop(i:Int){
+        if(sinceProp(i)<.52)return
+        if(!active)front=false
+        noticedAt=p.time
+        eggs[i]=p.time
+        if(i<3)gathered=gathered or (1 shl i)
+        if(gathered==7){
+            partyAt=p.time;gathered=0
+            p.sound("together",emblem,.46,1.0)
+        }
+        note=when(i){
+            0->{p.sound("poof",cup,.54,1.428);p.sound("glass",cup,.36,1.498);"杯子里的棉花糖，长耳朵了！"}
+            1->{p.sound("bumper",weight,.45,.93);p.sound("starwake",weight,.54,1.3348);"今天的信，重三颗星星。"}
+            2->{
+                p.sound("flutter",pen,.38,1.106)
+                musicBox=notes.takeLast(4).ifEmpty {previous?.tune?:"1327"}
+                repeatIndex=0;unroll=p.time+.29
+                if(notes.isEmpty())"羽毛笔在唱歌。划过信封，再来找它。" else "你弹的这几下，羽毛笔记住了。"
+            }
+            else->{if(active)return;command(START);return}
+        }
+    }
+    /** Handle only cabinet actions while browsing. During a letter, monopolise
+     * the musical inputs so that no route can advance underneath an answer. */
+    fun input(key:String):Boolean{
+        val k=if(key.startsWith("replyNote"))key.drop(9).toIntOrNull()?:-1 else -1
+        if(active){
+            when{
+                key=="nose"||key=="tree"||key=="parcel"||key=="reply"->command(LEAVE)
+                key=="postWing"||key=="paperStack"->command(if(step==Step.SENT)START else REPEAT)
+                key=="quill"->command(REPEAT)
+                key=="warmCup"||key=="postScale"->prop(if(key=="warmCup")0 else 1)
+                key=="toTown"->command(LEAVE)
+                k in 0..7->write(k)
+                key=="tug0"||key=="tug1"->side(key.last()-'0')
+                key.startsWith("railGem")->side(if(p.rail.slot(p.rail.key(key).coerceIn(0,7))<4)0 else 1)
+            }
+            return true
+        }
+        if(key=="postWing"){front=false;command(START);return true}
+        val i=objectKeys.indexOf(key)
+        if(i>=0){if(canOpen())prop(i);return true}
+        if(k !in 0..7)return false
+        if(!canOpen()||since(k)<.074)return true
+        if(k==recentKey && since(k) in .074.. .60 && p.lit[k] && p.canRepeat() && musicBox.isEmpty()){
+            note="";return false
+        }
+        musicBox=""
+        notes=(notes+('0'+k)).takeLast(4)
+        noticedAt=p.time;ring(k);note=WinterPost.postcards[k]
+        return true
+    }
+
+    fun caption(back:Boolean):String{
+        if(p.inConcert)return "听，雪镇在唱歌"
+        if(back && !active){
+            if(p.time-partyAt<5.8)return "嘘，屋顶上开舞会了！"
+            if(p.time-noticedAt<3.0 && note.isNotEmpty())return note
+            return when((p.time/5.5).toInt()%4){
+                0->"点信徽拆信，点信封弹琴"
+                1->"尝尝左手边的热可可"
+                2->"点羽毛笔，听刚才的几声"
+                else->"双击收到的信，重听小节"
+            }
+        }
+        return when(step){
+            Step.QUIET->"身后邮局，信封会唱歌"
+            Step.CALL->if(cursor==0)"$sender 寄来一首歌" else if(BellSong.side(call.key(cursor-1))==0)"听，左边响了" else "听，右边响了"
+            Step.YOURS->{
+                val side=if(focusSide==0)"左" else "右"
+                when{
+                    focusSide>=0&&back->"试试"+side+"边的信封，随你弹"
+                    focusSide>=0->"试试"+side+"铃，也能自己编"
+                    else->(if(back)"点两边的信封 " else "敲左右铃回信 ")+answer.length+" / "+call.tune.length
+                }
+            }
+            Step.DUET->"听，"+sender+"在回你的歌"
+            Step.SENT->if(age<3.2)response else if(back)"信徽拆下一封，点这里回去" else "点音乐信拆下一封，碰鼻子退出"
+        }
+    }
+    fun onConcert(){
+        musicBox="";note="";partyAt=-1000.0;repriseIndex=if(previous!=null)0 else -1
+        due=.176
+    }
+    private fun carry(){
+        val song=previous?:return
+        // A soft, harmonically safe ornament in the first bar. Never write
+        // over a player's independent four-note signature in the finale.
+        if(repriseIndex !in song.tune.indices || p.songTime<due || !p.inConcert)return
+        val i=repriseIndex++
+        val key=song.key(i)
+        val pitch=soundMap[key]
+        p.sound("railkey$key",Town.mouths[key],.414,2.0.pow(pitch/12.0))
+        pressed[key]=p.time
+        due+=song.gap(i)*.54
+    }
+    fun tick(){
+        val now=p.time
+        if(p.inConcert){carry();return}
+        if(step==Step.QUIET){
+            if(musicBox.isNotEmpty()&&now>=unroll){
+                ring(musicBox[repeatIndex]-'0',.64)
+                repeatIndex++;unroll+=.315
+                if(repeatIndex>=musicBox.length)musicBox=""
+            }
+            return
+        }
+        if(now<due)return
+        when(step){
+            Step.CALL->{
+                if(cursor==call.tune.length){phase(Step.YOURS);return}
+                val k=call.key(cursor)
+                ring(k,.67)
+                due+=call.gap(cursor);cursor++
+            }
+            Step.DUET->{
+                if(cursor==score.tune.length){
+                    p.sound(if(matched)"together" else "starwake",if(front)Post.home else emblem*Town.WORLD,.41,1.0)
+                    phase(Step.SENT)
+                    return
+                }
+                val key=score.key(cursor)
+                val bass=root[voice]
+                if(cursor==0||cursor==score.tune.lastIndex){
+                    p.sound("strings",if(front)Post.home else pen*Town.WORLD,.32,2.0.pow((if(cursor==0)bass else 0)/12.0))
+                }
+                ring(key,.63,voice)
+                due+=score.gap(cursor);cursor++
+            }
+            else->Unit
+        }
+    }
+    fun paint()=illustration.paint()
+}

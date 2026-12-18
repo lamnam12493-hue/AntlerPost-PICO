@@ -39,7 +39,9 @@ internal class SnowConcert(private val p:Post) {
         if(t<0){hide();return}
         val d=1.857
         val level=p.skyScore
-        val here=p.ride.origin+V(-.019,.421+.014*sin(t*1.67)+.055*p.choir.skyRoom,-1.0)*d
+        // Leave a small clear interval between the right petals and the
+        // crescent at azimuth +.217. They used to share a bright outline.
+        val here=p.ride.origin+V(-.119,.434+.014*sin(t*1.67)+.055*p.choir.skyRoom,-1.0)*d
         val rise=smooth(t/.72)
         val turn=.139*t+.074*sin(3.3*t)
         val radius=.277*d*fade*rise

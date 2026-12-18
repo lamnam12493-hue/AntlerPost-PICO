@@ -67,6 +67,7 @@ class SnowRoute(private val post:Post) {
     }
     fun strike(i:Int){
         if(i !in 0..1)return
+        if(post.mail.active){post.mail.side(i);return}
         val t=post.time
         if(t-last[i]<.133)return
         if(t-last[i]>2.92)struck[i]=0
@@ -102,7 +103,7 @@ class SnowRoute(private val post:Post) {
         post.sound(if(accent==1)"flake" else if(accent==2)"twirl" else "together",p,.478,1.0)
     }
     fun shift(direction:Int):Boolean{
-        if(direction !in -1..1||moving||post.inConcert||post.held.isNotEmpty())return false
+        if(post.mail.active||direction !in -1..1||moving||post.inConcert||post.held.isNotEmpty())return false
         if(post.phase!=Phase.READY&&post.phase!=Phase.TREE)return false
         val next=if(direction==0)0 else (stop+direction).coerceIn(-2,2)
         if(next==stop){
@@ -143,7 +144,7 @@ class SnowRoute(private val post:Post) {
     fun paint(t:Double,flight:Double,path:(Double)->V){
         for(i in 0..1){
             val d=i*2-1
-            val age=t-last[i]
+            val age=min(t-last[i],post.mail.sideAge(i))
             val punch=pulse(age,.28)
             val kick=sin(age*19.0)*exp(-3.27*age)
             val glow=max(pulse(age,.719),.61*speed)

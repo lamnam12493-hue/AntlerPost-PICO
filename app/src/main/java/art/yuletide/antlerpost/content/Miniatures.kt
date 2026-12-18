@@ -30,8 +30,8 @@ internal fun enamel(translucent:Boolean=false)=
 
 internal fun isHalo(id:String)=id.startsWith("glare")||id.startsWith("aura")
 
-/** Radial light and contact shadows use shared, tiny textures. Opaque geometry
- * still uses a single unlit material with the ray-traced colour per vertex. */
+/** Radial light and contact shadows use shared, tiny textures. The light groups
+ * share unlit materials and the baked colour at every vertex. */
 internal class Mist(val shadow:Boolean){
     private val texture:TextureResource
     val material:UnlitMaterial
@@ -140,20 +140,25 @@ internal class Miniature(val entity:Entity,private val toy:Toy) {
 }
 
 /** Physical caption affixed to the sleigh rather than a head-locked overlay. */
-internal class Postmark(container:Entity){
+internal class Postmark(container:Entity,private val back:Boolean=false){
     private val paper=enamel(true)
     private val mesh=MeshResource.createWithMeshModel(MeshModel(
         listOf(Vector3(-.216f,-.024f,0f),Vector3(.216f,-.024f,0f),Vector3(.216f,.024f,0f),Vector3(-.216f,.024f,0f)),
         listOf(0,1,2,0,2,3),
         uv0=listOf(Vector2(0f,0f),Vector2(1f,0f),Vector2(1f,1f),Vector2(0f,1f))
     ),name="Postmark")
-    private val labels=mutableMapOf<String,TextureResource>()
+    private val labels=linkedMapOf<String,TextureResource>()
     val sign=ModelEntity(mesh,paper).apply{
         setName("AntlerPostmark")
         container.addChild(this)
         pose().position=Vector3(.0f,-.303f,-.442f)
         pose().scaleVector=Vector3(.634f,.634f,.634f)
         pose().quaternion=spin(x=-.601).pico()
+        if(back){
+            pose().position=(V(.0,-.182,.488)*Town.WORLD).pico()
+            pose().quaternion=spin(-.293,PI).pico()
+            pose().scaleVector=Vector3(2.553f,2.553f,2.553f)
+        }
     }
     private var current=""
     private val names=addresses
@@ -161,6 +166,7 @@ internal class Postmark(container:Entity){
     private val extra=listOf("松树","大钟","雪地","冰面","刺猬号邮车","星空","屋檐","邮差的帽檐","桥上的雪兔","追毛线的小狐狸","林间的驯鹿","提灯的小白熊","知更鸟")
     private val stories=listOf("松树抖落了金铃铛","咕咕鸟出来报时啦","雪人戴上了礼物帽","礼盒跳起了冰上舞","刺猬号冒出爱心蒸汽","星星划过了小镇","屋檐上的雪滑下来啦","邮差飞帽敬了个礼","雪兔蹦出了一串爱心","小狐狸追着毛线转了个圈","驯鹿跳起来摇响颈铃","白熊举起灯笼鞠了个躬","知更鸟在空中唱和")
     private fun hint(p:Post):String {
+        if(back||p.mail.active)return p.mail.caption(back)
         val n=p.order.size
         if(p.newPal>=0 && p.sincePal<2.7 && !p.inConcert && p.phase in listOf(Phase.READY,Phase.LAND,Phase.TREE))
             return if(p.bestFriends)"雪镇好朋友  ·  去收藏看合影" else "新朋友  "+p.palCount+"/5  ·  合奏时一起跳舞"
@@ -202,11 +208,12 @@ internal class Postmark(container:Entity){
                 p.inConcert||p.lastNote<1.53 -> names[p.singer]+"  ·  "+instruments[p.singer]
                 (p.songTime.toInt()-13)%13 < 6 -> "邮票 "+p.stampCount+"/3  ·  点回信柜继续送礼"
                 (p.songTime.toInt()-13)%13 < 10 -> "点树重听，碰鼻子从头再来"
-                else -> "拨四下鹿角，点树听回声"
+                else -> p.mail.nextSender+"来信了，去身后邮局听听"
             }
             else->when{
                 p.lastHit>=8 && (p.phase==Phase.LAND||p.age<1.48)->stories[Town.extra(p.lastHit)]
                 p.singer>=0&&p.lastNote<1.79->names[p.singer]+"  ·  "+instruments[p.singer]
+                p.starGuide.kind>=0 -> p.starGuide.hint()
                 n==7 -> "最后一份  ·  "+names[p.reserved]
                 p.shortRound&&n in 5..6 -> "点红礼盒继续送，还差 "+(8-n)+" 份"
                 n in 5..6 && p.age<6.5 -> "点红礼盒，留「"+Finale.forHouse(p.reserved).emblem+"」压轴"
@@ -218,14 +225,14 @@ internal class Postmark(container:Entity){
                     1 ->"下拉红礼盒，松手投向窗户"
 
                     2 -> if(n==0)"第一份选领奏，最后一份换结尾" else "向外拉铃，换个位置"
-                    3 -> "一只手拉礼盒，另一只手敲铃"
+                    3 -> p.mail.nextSender+"寄来一首歌，点邮牌去听"
                     else -> "也可以点雪屋，帮小鹿送礼"
                 }
                 else -> "点亮了 "+n+" / 8  ·  碰亮窗重听"
             }
         }
     }
-    private fun texture(label:String):TextureResource {
+    private fun texture(label:String,action:String):TextureResource {
         val b=Bitmap.createBitmap(864,96,Bitmap.Config.ARGB_8888)
         val c=Canvas(b)
         val ink=Paint(Paint.ANTI_ALIAS_FLAG)
@@ -240,7 +247,7 @@ internal class Postmark(container:Entity){
         if(!welcome){
             c.drawRoundRect(20f,16f,190f,80f,30f,30f,ink)
             ink.color=0xff103149.toInt();ink.textSize=38f
-            c.drawText("回信柜",105f,47.5f-(ink.ascent()+ink.descent())*.5f,ink)
+            c.drawText(action,105f,47.5f-(ink.ascent()+ink.descent())*.5f,ink)
         }
         ink.textSize=44f;ink.color=0xfffff3ce.toInt()
         if(ink.measureText(label)>622f)ink.textSize*=622f/ink.measureText(label)
@@ -255,11 +262,25 @@ internal class Postmark(container:Entity){
         }
         show("鹿角快递  ·  三封冬夜来信")
     }
-    fun sync(p:Post)=show(hint(p))
-    private fun show(text:String){
-        if(text==current)return
-        paper.setBaseColorTexture(labels.getOrPut(text){texture(text)})
-        current=text
+    fun sync(p:Post,turned:Boolean=false) {
+        val action=when{
+            back && (turned || p.mail.active)->"回雪镇"
+            back -> "拆来信"
+            p.mail.active -> "音乐信"
+            else -> "回信柜"
+        }
+        show(hint(p),action)
+    }
+    private fun show(text:String,action:String=""){
+        val key=action+text
+        if(key==current)return
+        val texture=labels.remove(key)?:texture(text,action)
+        labels[key]=texture
+        paper.setBaseColorTexture(texture)
+        current=key
+        // Keep the live label and the small working set. Repeatedly visiting
+        // different animals should not retain a texture for every sentence.
+        if(labels.size>26)labels.remove(labels.keys.first())?.close()
     }
     fun close() {
         labels.values.forEach{runCatching{it.close()}}

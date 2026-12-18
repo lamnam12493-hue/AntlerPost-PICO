@@ -4,12 +4,20 @@ package art.yuletide.antlerpost.play
  * Commands are rechecked on the scene thread after the panels have closed. */
 internal data class Dispatch(val house:Int, val partner:Int = -1) {
     companion object {
+        fun follow(i:Int)=Dispatch(i,-6)
+        fun listen(i:Int)=Dispatch(i,-7)
+        fun mail(action:Int)=Dispatch(action,-8)
+        fun visit()=Dispatch(0,-9)
         fun findFriend(i:Int)=Dispatch(i,-4)
         fun fresh()=Dispatch(-1,-5)
         fun replayLastThree()=Dispatch(-1,-2)
         fun changeEnding()=Dispatch(-1,-3)
     }
     fun applyTo(post:Post):Boolean {
+        if(partner == -6)return post.starGuide.request(house)
+        if(partner == -7)return post.hearStamp(house)
+        if(this==visit())return post.atRest && !post.ride.moving
+        if(partner == -8)return post.mail.seated(house)
         if(partner == -4)return post.findFriend(house)
         if(this==fresh() && post.atRest && post.phase==Phase.TREE){post.reset();return true}
         if(this==replayLastThree())return post.reprise()
@@ -28,4 +36,4 @@ internal data class Dispatch(val house:Int, val partner:Int = -1) {
         return rail.pluck(house) && rail.pluck(partner) && post.choir.paired
     }
 }
-internal val Post.atRest get()=held.isEmpty() && (phase==Phase.READY || (phase==Phase.TREE && !inConcert))
+internal val Post.atRest get()=held.isEmpty() && !mail.active && (phase==Phase.READY || (phase==Phase.TREE && !inConcert))

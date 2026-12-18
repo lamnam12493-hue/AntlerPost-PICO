@@ -24,7 +24,7 @@ import art.yuletide.antlerpost.play.*
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.pico.spatial.ui.platform.containers.SpatialNavigator
 
-internal val addresses=listOf("姜饼烤坊","雪兔邮局","圣诞玩具坊","企鹅冰鞋铺","小熊糖果铺","狐狸制琴坊","猫头鹰观星台","猫咪星灯铺")
+internal val addresses=StoryStar.homes
 internal val voices=listOf("马林巴","拨弦","八音盒","长笛","单簧管","小提琴","钟琴","竖琴")
 
 internal class Desk {
@@ -43,13 +43,21 @@ internal class Desk {
     var notes by mutableIntStateOf(0); private set
     var hint by mutableIntStateOf(-1); private set
     var ending by mutableStateOf(Finale.HEARTH); private set
+    var guide by mutableIntStateOf(-1); private set
+    var checkpoint by mutableStateOf(""); private set
+    var mailStep by mutableStateOf(SnowMail.Step.QUIET); private set
+    var sender by mutableIntStateOf(0); private set
+    var song by mutableStateOf(false); private set
+    var caption by mutableStateOf(""); private set
+    var docked by mutableStateOf(false); private set
     private var pending:Dispatch?=null
     private var due=0.0
     fun detach(){
+        guide=-1;checkpoint="";mailStep=SnowMail.Step.QUIET;sender=0;song=false;caption="";docked=false
         pending=null; finished=false; pals=0; recover=false; notes=0; hint=-1; stamps=0; route=emptyList(); ready=false; repeat=false; duet=false
     }
     fun send(message:Dispatch,nav:SpatialNavigator) {
-        if(!ready || pending!=null)return
+        if(pending!=null || (!ready && !(mailStep!=SnowMail.Step.QUIET && message.partner == -8)))return
         pending=message;due=.38;ready=false;duet=false;repeat=false
         nav.closeWindowContainer(PAIR)
         nav.closeWindowContainer(MAIL)
@@ -71,6 +79,13 @@ internal class Desk {
         recover=p.canResume
         notes=p.signature.size
         hint=p.seeking
+        guide=p.starGuide.kind
+        checkpoint=p.bookmark
+        mailStep=p.mail.step
+        sender=if(p.mail.active)p.mail.voice else p.mail.turn%5
+        song=p.mail.previous!=null
+        caption=if(p.mail.active)p.mail.caption(false) else ""
+        docked= !p.ride.moving
         ready=p.atRest && pending==null
         repeat=ready && p.canRepeat()
         duet=ready && route.size>=2 && p.choir.pairAge>1.554 && p.rail.age>.32 && p.rail.canPlay(route.last())
@@ -124,7 +139,55 @@ private val night=listOf(R.drawable.night0,R.drawable.night1,R.drawable.night2)
     Image(painterResource(id),description,Modifier.size(w.dp,h.dp),alpha=if(won)1f else .43f,
         colorFilter=if(won)null else dim)
 }
-private enum class Page { RESULT, FRIENDS, HOME, CARD }
+private enum class Page { RESULT, FRIENDS, HOME, CARD, STORY, POST }
+
+@Composable private fun PostRoom(d:Desk,nav:SpatialNavigator,back:()->Unit){
+    val who=people[d.sender]
+    val active=d.mailStep!=SnowMail.Step.QUIET
+    val sent=d.mailStep==SnowMail.Step.SENT
+    fun mail(key:Int)=d.send(Dispatch.mail(key),nav)
+    Card(if(active)"给"+who+"的回信" else who+"来信了",
+        if(active)d.caption else "听几声铃，回一小段自己的旋律",if(active)null else back) {
+        Picture(friends[d.sender],who,130,122)
+        if(active){
+            Label(if(sent)"下次合奏，留意开头的几声铃。" else "收起这张卡，敲左右铃就能回信。",18,text,true)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                Key("回雪镇"){mail(SnowMail.LEAVE)}
+                Key("再听一遍",d.mailStep!=SnowMail.Step.DUET){mail(SnowMail.REPEAT)}
+                if(sent)Key("拆下一封",true,true){mail(SnowMail.START)}
+            }
+        } else {
+            Label("身后有座小邮局，想坐着玩就把它转到面前。",18,text,true)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                if(d.song)Key("听我的回信",d.ready && d.docked){mail(SnowMail.LAST)}
+                Key("留在这儿敲铃",d.ready && d.docked){mail(SnowMail.START)}
+                Key("转向邮局",d.ready && d.docked,true){d.send(Dispatch.visit(),nav)}
+            }
+        }
+    }
+}
+
+@Composable private fun StoryCard(d:Desk,nav:SpatialNavigator,story:Int,back:()->Unit){
+    val stamp=Finale.entries[story]
+    val i=StoryStar.choice(story,StoryStar.preview(d.route,d.checkpoint))
+    val clear=d.guide==story && !d.finished
+    val words=StoryStar.line(i)
+    val line=words.indices.filter{words[it] in "。！，" && it<words.lastIndex}
+        .minByOrNull{kotlin.math.abs(it-words.length/2)}?:-1
+    Card(stamp.title,if(d.stamps and stamp.bit==0)"一张还没寄到的邮票" else "雪镇的故事",back){
+        Picture(night[story],stamp.title,145,112)
+        Column(horizontalAlignment=Alignment.CenterHorizontally){
+            if(line>=0)Label(words.take(line+1),19,text)
+            Label(words.drop(line+1),20,pine,true)
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+            if(d.finished && d.stamps==Finale.ALL)Key("重听这一首",d.ready){d.send(Dispatch.listen(story),nav)}
+            Key(when {clear->"让星星歇一歇";i<0->"下一场替我留窗";else->"请星星带路"},d.ready,true){
+                d.send(Dispatch.follow(if(clear)-1 else story),nav)
+            }
+        }
+    }
+}
 
 @Composable internal fun LetterBox(d:Desk){
     val nav=LocalSpatialNavigator.current
@@ -134,12 +197,17 @@ private enum class Page { RESULT, FRIENDS, HOME, CARD }
     val found=d.pals.countOneBits()
     var page by remember(done){mutableStateOf(if(done)Page.RESULT else Page.HOME)}
     fun resume()=d.send(Dispatch.replayLastThree(),nav)
-    if(page==Page.CARD && found==5){
+    var story by remember{mutableIntStateOf(0)}
+    if(page==Page.POST || d.mailStep!=SnowMail.Step.QUIET){
+        PostRoom(d,nav){page=if(done)Page.RESULT else Page.HOME}
+    }else if(page==Page.STORY){
+        StoryCard(d,nav,story){page=Page.FRIENDS}
+    }else if(page==Page.CARD && found==5){
         Card("雪镇好朋友","可以用系统截图保存这份合影",{page=Page.FRIENDS}){
             Picture(R.drawable.winter_friends,"雪镇好朋友合影",450,288)
         }
     }else if(page==Page.FRIENDS){
-        Card("我的收藏","已存到本机",{page=if(done)Page.RESULT else Page.HOME}){
+        Card("我的收藏","点邮票读故事，点头像找朋友",{page=if(done)Page.RESULT else Page.HOME}){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
                 Column(Modifier.width(100.dp)){
                     Label("夜空邮票",19,text,true)
@@ -147,7 +215,9 @@ private enum class Page { RESULT, FRIENDS, HOME, CARD }
                 }
                 for(stamp in Finale.entries){
                     val won=d.stamps and stamp.bit!=0
-                    Column(Modifier.width(136.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    Column(Modifier.width(136.dp).clip(RoundedCornerShape(15.dp)).clickable{
+                        story=stamp.ordinal;page=Page.STORY
+                    },horizontalAlignment=Alignment.CenterHorizontally){
                         Picture(night[stamp.ordinal],stamp.title,98,74,won)
                         Label(stamp.title,17,if(won)pine else water,won)
                     }
@@ -195,13 +265,15 @@ private enum class Page { RESULT, FRIENDS, HOME, CARD }
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
                 Key("我的收藏"){page=Page.FRIENDS}
-                Key("回听与弹琴"){page=Page.HOME}
+                Key(people[d.sender]+"来信"){page=Page.POST}
+                Key("弹琴"){page=Page.HOME}
                 Key("再玩完整一局",d.ready){d.send(Dispatch.fresh(),nav)}
             }
         }
     }else{
         val note=when{
             !d.ready -> if(size==8)"听完合奏，就能收下邮票" else "等礼物落地，再选下一户"
+            d.guide>=0 -> "点红礼盒，星星会替你留窗"
             size==0 -> "先寄给谁，谁领奏"
             done -> "点一扇窗，听它的回信"
             else -> "点暗窗寄礼物，点亮窗听回信"
@@ -227,8 +299,7 @@ private enum class Page { RESULT, FRIENDS, HOME, CARD }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                 Key("我的收藏"){page=Page.FRIENDS}
                 if(d.recover)Key("接着上次送",d.ready,true){resume()}
-                else if(size<2)Label("送两份就可以弹琴",17,text)
-                else Label(if(d.notes==4)"四个音已收好" else "合奏两次，留下四个音",17,text)
+                Key("身后邮局",d.ready && d.docked){page=Page.POST}
                 if(size>=2)Key("一起弹琴",d.duet,true){nav.openWindowContainer(Desk.PAIR,"duet")}
             }
         }

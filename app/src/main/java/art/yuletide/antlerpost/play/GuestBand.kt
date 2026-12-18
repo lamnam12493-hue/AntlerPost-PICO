@@ -74,7 +74,44 @@ internal class GuestBand(private val post:Post) {
             }
         }
     }
+    private fun overRoof(m:SnowMail,party:Boolean) {
+        for(piece in parts)piece.shown=false
+        active=true
+        val t=post.time
+        val front=m.active&&m.front
+        val elapsed=t-if(party)m.partyAt else m.openedAt
+        for(i in bodies.indices){
+            if(!party && i!=m.voice)continue
+            val u=if(party)elapsed-.121*i else elapsed
+            val a=pop(u/.55)*(if(party)1-smooth((elapsed-5.4+.07*i)/.55) else 1.0)
+            if(a<=.0)continue
+            val phase=u*2.35+.167*i
+            val hit=pulse(t-m.last,.385)
+            val joy=if(party) .9 else if(m.step==SnowMail.Step.DUET) .8 else .245
+            val liftOnBeat=max(hit,max(.0,sin(PI*phase)).pow(2.0)*joy)
+            val x=if(party)(2-i)*.111 else if(m.heart>0.0).112*m.heart else .0
+            val h=if(party).266-abs(x)*.219 else .231-.17*abs(x)
+            val d=if(front)1.36 else if(party).539 else .711
+            val f=d*a
+            val q=spin(-.084,if(front).0 else PI,.041*sin(t*3+i))
+            val seat=post.ride.origin+if(front)V(-x*2.53,.092+.014*sin(t*3),-1.28)
+                else V(x,h+.0044*cos(t*3.03+i)-.04*(1-a),.499+.01*sin(i+t))
+            val s=f*scales[i]
+            base[i].pose(seat,q,f*.91)
+            snow[i].pose3(seat+V(.0,.008*f,.0),q,V(2.91,.88,2.21)*f)
+            val glint=seat+q*V(-.067,.027,.03)*f
+            light[i].pose(glint,q,f*(5.13+hit))
+            gold[i].pose(glint,q*spin(z=.297*sin(phase*PI)),f*(1.31+hit))
+            val rot=q*spin(.125-.128*liftOnBeat,if(i==2)-1.09 else .135*sin(t*3.16+i),.08*cos(phase*PI))
+            val offset=V(if(i==2)-.017 else .0,lift[i]*scales[i]+.013+.029*liftOnBeat,.012)*f
+            bodies[i].pose(seat+q*offset,rot,s)
+            pose(i,phase,liftOnBeat,t)
+        }
+    }
     fun paint(){
+        val m=post.mail
+        val party=!m.active && post.time-m.partyAt<6.02 && !post.inConcert
+        if(m.active||party){overRoof(m,party);return}
         val t=post.songTime
         if(!post.inConcert || post.pals==0 || t<.38 || t>6.02){hide();return}
         active=true

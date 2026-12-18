@@ -41,7 +41,7 @@ class ChimeRail(private val post:Post) {
     fun canPlay(i:Int)=i in 0..7&&welcome[i]>=0&&post.time-sprung[i]>.734
     fun key(id:String)=if(id.length==8&&id.startsWith("railGem"))id.last().digitToIntOrNull()?:-1 else -1
     fun pluck(i:Int):Boolean {
-        if(!canPlay(i)||since(i)<.231)return false
+        if(post.mail.active || !canPlay(i)||since(i)<.231)return false
         val j=if(post.inConcert||post.lastNote<1.71)post.measure.coerceIn(0,7) else 0
         val m=when{
             j==6&&post.lastNote>Town.TICK -> 3

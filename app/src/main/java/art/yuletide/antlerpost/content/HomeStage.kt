@@ -33,21 +33,25 @@ import kotlin.math.*
 private class Street(private val mesh:Map<String,MeshResource>,val music:SpatialScore,private val debug:Boolean,
                      private val arrival:Arrival?, private val desk:Desk, private val album:android.content.SharedPreferences, private val openDesk:()->Unit) {
     val root=Entity()
+    private val anchorSpace=Entity()
     private val scene=Entity()
+    private var turned=false
     private val valley=Entity()
     private val movingRoot=valley.pose()
     private var carriage=Z
     private var saved=album.getInt("stamps",0) and Finale.ALL
     private var buddies=album.getInt("friends",0)
     private var checkpoint=album.getString("lastConcert","").orEmpty()
-    private val game=Post(music::cue).apply { restoreStamps(saved);restoreBook(buddies,checkpoint) }
+    private var song=album.getString("song","").orEmpty()
+    private val game=Post(music::cue).apply {
+        restoreStamps(saved);restoreBook(buddies,checkpoint);mail.restore(song)
+    }
     private val hands=DeliveryHands(game)
-    private val paint=enamel()
-    private val halo=Mist(false)
-    private val shade=Mist(true)
+    private val lights=HouseLights()
     private val actors=ArrayList<Miniature>(game.toys.size)
     private val hits=mutableMapOf<Long,String>()
     private val instructions:Postmark
+    private val returnAddress:Postmark
     private var located=false
     private var good=.0
     private var elapsed=.0
@@ -56,16 +60,13 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
     private var state:Phase?=null
     private var priorTarget=-1
     init{
-        root.addChild(scene)
+        root.addChild(anchorSpace)
+        anchorSpace.addChild(scene)
         scene.addChild(valley)
         scene.enabled=false
         val parents=mutableMapOf<String,Entity>()
         for(part in game.toys) {
-            val obj=ModelEntity(mesh.getValue(part.shape),when {
-                isHalo(part.shape)->halo.material
-                part.shape=="softShade"->shade.material
-                else->paint
-            })
+            val obj=ModelEntity(mesh.getValue(part.shape),lights.material(part))
             (parents[part.parent]?:if(part.aboard)scene else valley).addChild(obj)
             parents[part.id]=obj
             val actor=Miniature(obj,part)
@@ -82,6 +83,7 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
                 "spruce" -> hit(obj,"spruce",V(.531,.804,.462),V(.0,.418))
                 "train" -> hit(obj,"train",V(.194,.127,.107),V(.0,.037))
                 "wagon0","wagon1"->hit(obj,"train",V(.133,.106,.094),V(.0,.031))
+                "letterStar"->hit(obj,"letterStar",V(.035,.035,.014))
                 "pawStar"->hit(obj,"pawStar",V(.032,.032,.02))
                 "cubby"->hit(obj,"cubby",V(.124,.235,.112),V(.0,.109))
                 "fawn"->hit(obj,"fawn",V(.212,.265,.141),V(.0,.022))
@@ -92,8 +94,6 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
                 "driftPile"->hit(obj,"snow",V(.19,.101,.136),V(.0,.031))
                 else->if(part.id.startsWith("railGem")){
                     hit(obj,part.id,V(.064,.066,.042))
-                }else if(part.id.startsWith("replyNote")){
-                    hit(obj,part.id,V(.167,.118,.034))
                 }else if(part.id.startsWith("house")){
                     hit(obj,part.id,V(.341,.529,.203),V(.0,.249,.004))
                 }
@@ -105,6 +105,23 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         }
         val pond=Entity().also {valley.addChild(it);it.pose().position=(Town.ice*Town.WORLD).pico()}
         hit(pond,"rink",V(.362,.084,.158)*Town.WORLD)
+        // Stable hit surfaces do not bob away while an envelope is being
+        // played. All eight keys work before the first delivery.
+        fun place(name:String,v:V,size:V){
+            val surface=Entity()
+            scene.addChild(surface)
+            surface.pose().position=(v*Town.WORLD).pico()
+            hit(surface,name,size*Town.WORLD)
+        }
+        for(i in 0..7)place("replyNote$i",SnowMail.shelf(i),V(.129,.097,.042))
+        place("postWing",SnowMail.emblem,V(.114,.105,.049))
+        place("paperStack",SnowMail.paper,V(.095,.042,.054))
+        place("quill",SnowMail.pen,V(.086,.057,.052))
+        place("warmCup",SnowMail.cup,V(.081,.073,.056))
+        place("postScale",SnowMail.weight,V(.089,.071,.054))
+        returnAddress=Postmark(scene,true)
+        hit(returnAddress.sign,"postDoor",V(.43,.052,.018))
+        returnAddress.sync(game)
         instructions=Postmark(scene)
         hit(instructions.sign,"mailbox",V(.43,.048,.012))
         instructions.sync(game)
@@ -118,7 +135,24 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         hits[e.getUUID()]=key
     }
     private fun key(e:Entity?)=if(e==null||!located||closed)null else hits[e.getUUID()]
+    // A seated visit is an explicit snap of the set around the tracking
+    // anchor. There is no moving camera or continuous artificial turn.
+    private fun faceOffice(show:Boolean){
+        if(show==turned)return
+        hands.interrupt()
+        turned=show
+        scene.pose().quaternion=spin(y=if(show)PI else .0).pico()
+        if(debug)Log.i("AntlerPost","Facing office="+show)
+    }
     fun tap(e:Entity?)=key(e)?.let {
+        if(debug)Log.i("AntlerPost","Tap "+it)
+        if(it=="postDoor"){
+            if(turned||game.mail.active){
+                game.mail.command(SnowMail.LEAVE)
+                faceOffice(false)
+            }else game.tap("postWing")
+            return@let
+        }
         if(it=="mailbox" && game.held.isEmpty()){
             if(debug)Log.i("AntlerPost","Desk open")
             openDesk()
@@ -150,7 +184,7 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
                 val yaw=if(valid)atan2(-direction.x,-direction.z) else 0f
                 val origin=if(valid)eye.position else Vector3(0f,1.33f,0f)
                 val anchor=Vector3(origin.x-.021f*sin(yaw),origin.y+.016f,origin.z-.021f*cos(yaw))
-                scene.pose().apply {
+                anchorSpace.pose().apply {
                     position=root.convertPositionFrom(anchor,null)
                     quaternion=root.convertRotationFrom(Quat(Vector3(0f,1f,0f),yaw),null)
                 }
@@ -168,17 +202,24 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         val h=sensor.latestData
         hands.sample(fingers(h.left),fingers(h.right),dt)
         game.update(if(game.inConcert)music.animationStep(game.songTime,dt) else dt)
-        desk.sync(game,dt)?.let { if(debug)Log.i("AntlerPost","Desk delivered $it") }
-        if(saved!=game.stamps || buddies!=game.pals || checkpoint!=game.bookmark){
+        desk.sync(game,dt)?.let {
+            if(it==Dispatch.visit())faceOffice(true)
+            if(debug)Log.i("AntlerPost","Desk delivered $it")
+        }
+        if(saved!=game.stamps || buddies!=game.pals || checkpoint!=game.bookmark || song!=game.mail.saved){
             saved=game.stamps;buddies=game.pals;checkpoint=game.bookmark
-            album.edit().putInt("stamps",saved).putInt("friends",buddies).putString("lastConcert",checkpoint).apply()
+            song=game.mail.saved
+            album.edit().putInt("stamps",saved).putInt("friends",buddies)
+                .putString("lastConcert",checkpoint).putString("song",song).apply()
             if(debug)Log.i("AntlerPost","Album bits="+saved+" buddies="+buddies+" checkpoint="+checkpoint)
         }
         if(carriage!=game.ride.origin){
             carriage=game.ride.origin
             movingRoot.position=(carriage*(-Town.WORLD)).pico()
         }
+        lights.sync(game.lighting)
         for(i in actors.indices)actors[i].sync()
+        returnAddress.sync(game,turned)
         instructions.sync(game)
         if(debug&&(game.phase!=state||priorTarget!=game.target)){
             state=game.phase;priorTarget=game.target
@@ -193,11 +234,11 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         if(closed)return
         closed=true;desk.detach();hands.interrupt();music.close()
         runCatching{scene.enabled=false}
+        returnAddress.close()
         instructions.close()
         arrival?.close()
         mesh.values.forEach {runCatching {it.close()}}
-        runCatching{paint.close()}
-        shade.close();halo.close()
+        lights.close()
     }
 }
 
