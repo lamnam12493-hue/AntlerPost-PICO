@@ -190,6 +190,7 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
                 else->"双铃合奏 · 落下星星雪"
             }
         }
+        if(p.starGuide.remaining>=0)return p.starGuide.forecast
         return when(p.phase){
             Phase.PULL,Phase.ASSIST,Phase.FLY->when(val i=p.target){
                 in 0..7 -> if(p.lit[i])names[i]+"  ·  再听一遍" else names[i]+"  ·  "+instruments[i]
@@ -203,6 +204,7 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
                 p.held.isNotEmpty() -> "松手，把树留在这里"
                 p.inConcert&&p.signature.reply.isNotEmpty()&&p.songTime>=Signature.START -> "听，这是你拨的四下"
                 p.inConcert&&p.pals!=0 && p.songTime in 1.91..5.53 -> "你送过礼物的朋友来啦"
+                p.mail.answering -> "听，邮局把你的回信唱回来了"
                 p.inConcert&&p.songTime>=Town.cueAt(7) -> "终曲  ·  "+p.finale.title
                 p.inConcert&&p.songTime>=Town.cueAt(4) -> p.finale.title+"  ·  "+instruments[p.singer]
                 p.inConcert||p.lastNote<1.53 -> names[p.singer]+"  ·  "+instruments[p.singer]
@@ -216,7 +218,8 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
                 p.singer>=0&&p.lastNote<1.79->names[p.singer]+"  ·  "+instruments[p.singer]
                 p.starGuide.kind>=0 -> p.starGuide.hint()
                 n==7 -> "最后一份  ·  "+names[p.reserved]
-                p.shortRound&&n in 5..6 -> "点红礼盒继续送，还差 "+(8-n)+" 份"
+                n==6 -> "剩两扇窗，拉住礼盒看谁压轴"
+                p.shortRound&&n==5 -> "点红礼盒继续送，还差 "+(8-n)+" 份"
                 n in 5..6 && p.age<6.5 -> "点红礼盒，留「"+Finale.forHouse(p.reserved).emblem+"」压轴"
                 n>1&&n%2==0&&p.age in 1.12..5.2 &&p.lastHit<8 -> "两边各拨一下，召来星光雪花"
                 n>0&&p.age in 1.12..5.2 &&p.lastHit<8 -> "拨四下鹿角，曲尾听回声"

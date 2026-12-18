@@ -33,8 +33,8 @@ internal class GuestBand(private val post:Post) {
     private val cap=piece("Cap","mailCap","Host")
     private val shoes=List(2){piece("Shoe$it","mailBoot","Host")}
     private val arms=List(2){piece("Arm$it","mailSleeve","Host")}
-    private val lineup=doubleArrayOf(-.073,.235,.126,-.196,.124,.047)
-    private val heights=doubleArrayOf(.253,.208,.225,.211,.336,.245)
+    private val lineup=doubleArrayOf(-.083,.235,.140,-.210,.136,.068)
+    private val heights=doubleArrayOf(.245,.208,.225,.211,.320,.241)
     private var active=true
     private fun hide(){
         if(!active)return
@@ -48,7 +48,8 @@ internal class GuestBand(private val post:Post) {
                 bunny.pose(V(.0,.092,.01),spin(.098+.186*h,.196*swing,.087*swing))
                 for(j in 0..1){
                     val d=j*2.0-1
-                    ears[j].pose(V(d*.018,.029,-.006),spin(-.28-.27*h,.0,-d*(.32+.244*h)))
+                    val answer=if(post.mail.previous?.voice==0)post.mail.lift(j) else .0
+                    ears[j].pose(V(d*.018,.029,-.006),spin(-.28-.27*h+.43*answer,.0,-d*(.32+.244*h+.31*answer)))
                 }
             }
             1->{
@@ -142,17 +143,19 @@ internal class GuestBand(private val post:Post) {
             pose(i,t*1.64+.26*i,.2+.68*still*dance,t)
         }
         if(!s.withPostman)return
-        val along=smooth((t-.637)/2.121)
+        // Leave a clear gap between the pompom and the ears. The cap must
+        // land before the shutter, even when the viewer stays seated.
+        val along=smooth((t-.502)/1.968)
         val run=sin(PI*along)
         val march=sin(15*t)*run
         val alpha=pop((t-.39)/.59)*out
         if(alpha<.0001)return
-        val h=V(-.43+.436*along,.183+.112*along+.039*run+.023*abs(march),.629+.055*run)
+        val h=V(-.43+.414*along,.183+.112*along+.025*run+.016*abs(march),.635+.069*run)
         val yaw=-1.041*run+.079
         postie.pose(anchor+h,q*spin(.477-.228*run,yaw,.111+.113*march),.856*alpha)
         bag.pose(V(.037,.047,.012),spin(x=.13+.219*march,y=.164,z=.089))
-        val toss=pulse(t-1.88,1.09)
-        cap.pose(V(.01*toss,.138+.061*toss,.004),spin(-.085,.193*toss,.135-.559*toss))
+        val toss=pulse(t-1.31,1.01)
+        cap.pose(V(.014*toss,.138+.039*toss,.004-.018*toss),spin(-.085,.193*toss,.135-.559*toss))
         for(j in 0..1){
             val d=2.0*j-1
             shoes[j].pose(V(d*.0157,.0314,.0),spin(-.776*march*d,.153*d,.055*d))

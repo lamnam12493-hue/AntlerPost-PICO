@@ -347,6 +347,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         if(phase!=Phase.READY||mail.active)return false
         residents.chosenBird=0
         ride.ready();go(Phase.PULL);draw=Z;reach=Z;stretch=Z;tracking=false;aim=0.0;effort=0.0;target=-1;lastLock=-1;lastStep=0
+        starGuide.aim(-1)
         cue("pluck",home,.7,.91);return true
     }
     /** Pull back to reach the raised row, sideways to change column. */
@@ -360,6 +361,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         val step=(effort/.040).toInt().coerceIn(0,5)
         if(step>lastStep && time-lastBell>.088){cue("tight",home+reach,.38,1+step*.087);lastBell=time}
         lastStep=step
+        if(lastLock!=target)starGuide.aim(target)
         if(lastLock!=target && target in 0 until COUNT&&time-lastLockTone>.104){
             lastLockTone=time;cue("lock",mouths[target],.31,.78+target*.059)
         }
@@ -710,7 +712,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
                     spin(-.117,.263*sin(t*2.31+i),.175*sin(t*1.93+i)),.689*k0)
             }
             waiting[i].pose(V(0.0,y+.062+.008*sin(t*2.8+i),.019),
-                spin(y=.58*sin(t*1.68+i),z=.141*sin(3*t+i)),if(locked)3.94 else 2.26+.29*sin(t*2.91+i),!lit[i]&&!(flying&&target==i)&&(!starGuide.last||starGuide.house!=i))
+                spin(y=.58*sin(t*1.68+i),z=.141*sin(3*t+i)),if(locked)3.94 else 2.26+.29*sin(t*2.91+i),!lit[i]&&!(flying&&target==i)&&(!starGuide.last||starGuide.house!=i)&&starGuide.remaining!=i)
             val u=((hot-.075)/1.54).unit()
             val distance=if(j>=1)-.159 else .159
             val offset=V(distance*(u*1.5+.11*sin(u*8+i)),.079+.721*u*(1-u)-.196*u,.035+.114*u)

@@ -114,6 +114,10 @@ internal class SnowMail(private val p:Post){
         if(guideTo<0&&studio.printed)p.sound("snapphoto",Photograph.camera*Town.WORLD,.32,1.49)
     }
     private var repriseIndex=-1
+    private var repriseScale=1.0
+    private val lifted=DoubleArray(2){-1000.0}
+    fun lift(i:Int)=if(p.inConcert)pulse(p.time-lifted[i],.288) else .0
+    val answering get()=p.inConcert && previous!=null && p.songTime<Town.cueAt(1)
     val studio=Photograph(p)
     private val illustration=PostOfficeArt(p,this)
     val heart get()=if(step==Step.DUET)min(1.0,age/1.02) else if(step==Step.SENT)1.0 else 0.0
@@ -355,6 +359,8 @@ internal class SnowMail(private val p:Post){
     }
     fun onConcert(){
         musicBox="";note="";partyAt=-1000.0;hush();studio.clear();repriseIndex=if(previous!=null)0 else -1
+        repriseScale=previous?.pickupScale()?:1.0
+        lifted.fill(-1000.0)
         due=.176
     }
     private fun carry(){
@@ -365,9 +371,11 @@ internal class SnowMail(private val p:Post){
         val i=repriseIndex++
         val key=song.key(i)
         val pitch=soundMap[key]
-        p.sound("railkey$key",Town.mouths[key],.414,2.0.pow(pitch/12.0))
+        val side=BellSong.side(key)
+        lifted[side]=p.time
+        p.sound("railkey$key",p.ride.hand(side),.468,2.0.pow(pitch/12.0))
         pressed[key]=p.time
-        due+=song.gap(i)*.54
+        due+=song.gap(i)*repriseScale
     }
     fun tick(){
         val now=p.time

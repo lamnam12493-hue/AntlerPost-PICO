@@ -9,6 +9,12 @@ internal data class BellSong(val voice:Int,val tune:String,val gaps:String){
     val sides=tune.map{side(it-'0')}.joinToString("")
     fun gap(i:Int)=if(i in gaps.indices)steps[gaps[i]-'0'] else .55
     fun key(i:Int)=tune[i]-'0'
+    // Keep the player's pauses. Only squeeze a phrase if it would extend
+    // into the next solo. The first and last attacks have a little space.
+    fun pickupScale():Double{
+        val duration=gaps.indices.sumOf { gap(it) }
+        return if(duration<=1.5)1.0 else 1.5/duration
+    }
 
     companion object {
         private val steps=doubleArrayOf(.20,.254,.3125,.375,.46875,.557,.625,.75)

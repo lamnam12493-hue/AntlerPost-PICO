@@ -7,6 +7,19 @@ import kotlin.math.*
 internal class StoryStar(private val game:Post) {
     companion object {
         val homes=listOf("姜饼烤坊","雪兔邮局","圣诞玩具坊","企鹅冰鞋铺","小熊糖果铺","狐狸制琴坊","猫头鹰观星台","猫咪星灯铺")
+        private val short=listOf("烤坊","邮局","玩具坊","冰鞋铺","糖果铺","制琴坊","观星台","星灯铺")
+        /** A forecast for a deliberate seventh delivery. Automatic reservations
+         * can disagree with it and are never modified by aiming. */
+        fun lastAfter(order:List<Int>,now:Int):Int {
+            if(order.size!=6 || now !in 0..7 || now in order)return -1
+            return (0..7).firstOrNull { it!=now && it !in order }?:-1
+        }
+        fun button(order:List<Int>,now:Int):String {
+            val last=lastAfter(order,now)
+            if(last<0)return ""
+            return if(Finale.forHouse(last)==Finale.forHouse(now))"先送这里"
+            else "先送 · 看"+Finale.forHouse(last).emblem
+        }
         private val leads=listOf(listOf(2,4),listOf(6,7,3),listOf(0,5,1))
         private val lines=listOf(
             "姜饼人把铁轨烤成了饼干。最后一份送到烤坊，小火车就出发。",
@@ -30,6 +43,52 @@ internal class StoryStar(private val game:Post) {
     private val halo=game.item("letterHalo","auraOrb3","letterStar")
     private val ring=game.item("letterCircle","auraOnset1","letterStar")
     private val pins=List(3){game.item("letterDrop$it","light3","letterStar")}
+    private var proposed=-1
+    private var since=-1.0
+    private var line=""
+    private val models=listOf("tree","snowDuet","train","flyingLetter").mapIndexed { i,shape->
+        game.item("lastWindow$i",shape)
+    }
+    private val sparkle=game.item("lastWindowGlow","auraOrb0")
+    private val path=List(3){game.item("lastWindowPath$it","light3")}
+    val remaining:Int get()=if(game.phase==Phase.PULL&&game.time-since>=.108&&game.seeking<0)proposed else -1
+    val forecast get()=if(remaining>=0)line else ""
+    fun aim(now:Int){
+        proposed=lastAfter(game.order,now)
+        since=game.time
+        if(proposed>=0){
+            val rest=Finale.forHouse(proposed)
+            val end=if(rest==Finale.forHouse(now))"压轴" else "带来"+rest.emblem
+            line="先送"+short[now]+"，"+short[proposed]+end
+        }else line=""
+    }
+    private fun preview(i:Int){
+        for(m in models)m.shown=false
+        if(i<0)for(p in path)p.shown=false
+        sparkle.shown=false
+        if(i<0)return
+        val t=game.time
+        val body=Finale.forHouse(i)
+        val pick=if(Finale.forHouse(game.target)==body)3 else body.ordinal
+        val roof=Town.mouths[i]
+        val d=(-roof.z*.51).coerceIn(1.09,1.61)
+        val seat=roof+V(.0,.192*d+.009*sin(4.3*t),.024)
+        for(j in path.indices){
+            val u=.153+.155*j
+            path[j].pose(roof.mix(seat,u)+V(.008*sin(3*t+j),.0,.032),identity,d*(.63+.18*sin(6*t-j)))
+        }
+        val scale=d*(.77+.15*pop((t-since-.108)/.17))
+        val yaw=atan2(game.ride.origin.x-seat.x,-seat.z)
+        val glow=spin(y=yaw)
+        sparkle.pose(seat+V(.0,.0,-.038),glow,11.7*scale)
+        val toy=models[pick]
+        when(pick){
+            0 -> toy.pose(seat+V(.0,-.093*d,.0),spin(.11,yaw+.33*t,.056),scale)
+            1 -> toy.pose(seat,glow*spin(z=t*.26),1.04*scale)
+            2 -> toy.pose(seat+V(.0,-.034*d,.0),spin(.16,yaw-.19,.075),1.17*scale)
+            else -> toy.pose(seat,glow*spin(z=.09),2.56*scale)
+        }
+    }
     val house:Int get()=choice(kind,game.order)
     val last get()=game.order.size==7
     fun clear(){kind=-1}
@@ -53,6 +112,9 @@ internal class StoryStar(private val game:Post) {
         }
     }
     fun paint(){
+        val showLast=remaining
+        preview(showLast)
+        if(showLast>=0){star.shown=false;return}
         val i=house
         val show=i>=0 && game.seeking<0 && !game.mail.active && (game.phase==Phase.READY || game.phase==Phase.PULL)
         if(!show){star.shown=false;return}

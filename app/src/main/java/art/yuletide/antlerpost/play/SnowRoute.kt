@@ -147,7 +147,8 @@ class SnowRoute(private val post:Post) {
             val age=min(t-last[i],post.mail.sideAge(i))
             val punch=pulse(age,.28)
             val kick=sin(age*19.0)*exp(-3.27*age)
-            val glow=max(pulse(age,.719),.61*speed)
+            val reply=post.mail.lift(i)
+            val glow=max(pulse(age,.719),.61*speed)+.86*reply
             val h=hand(i)
             val r=lean[i]
             val root=h+V(.028*r*d,.034-.016*r+.006*punch,.004*r)
@@ -161,6 +162,13 @@ class SnowRoute(private val post:Post) {
             val side=i/6
             val s=side*2-1
             val j=i%6
+            val reply=post.mail.lift(side)
+            if(reply>.0&&j<3){
+                val spread=reply*(.030+.007*j)
+                val at=hand(side)+V(-s*(.045+.023*j),.053+j*.024+spread,-.032-.013*j)
+                handLights[i].pose(at,spin(z=s*(.68*reply+.41*j)),1.21*reply)
+                continue
+            }
             val u=(t-last[side]-.063*j)/1.224
             if(u<=.0||u>=1){handLights[i].shown=false;continue}
             val a=j*2.399+u*4.29

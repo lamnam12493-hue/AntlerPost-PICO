@@ -301,6 +301,7 @@ private enum class Page { RESULT, FRIENDS, HOME, CARD, STORY, POST }
     }else{
         val note=when{
             !d.ready -> if(size==8)"听完合奏，就能收下邮票" else "等礼物落地，再选下一户"
+            size==6 -> "点一家先送，另一家压轴"
             d.guide>=0 -> "点红礼盒，星星会替你留窗"
             size==0 -> "先寄给谁，谁领奏"
             done -> "点一扇窗，听它的回信"
@@ -319,7 +320,8 @@ private enum class Page { RESULT, FRIENDS, HOME, CARD, STORY, POST }
                             verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
                             Label(addresses[i],18,pine,true)
                             Spacer(Modifier.height(4.dp))
-                            Label(if(seen)"重听 · "+voices[i] else voices[i]+"  →",16,if(seen)text else red)
+                            val line=if(seen)"重听 · "+voices[i] else StoryStar.button(d.route,i).ifEmpty{voices[i]+"  →"}
+                            Label(line,16,if(seen)text else red)
                         }
                     }
                 }

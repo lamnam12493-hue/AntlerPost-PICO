@@ -102,7 +102,13 @@ internal class DeskTricks(private val p:Post, private val m:SnowMail){
         val from=if(studio.lastSlot>=0)SnowMail.shelf(studio.lastSlot) else SnowMail.emblem
         val target=camera+V(.0,.025,-.01)
         val pos=from.mix(target,smooth(sent))+V(.049*sin(6*sent),.145*sin(PI*sent),-.143*sin(PI*sent))
-        flutter.pose(pos,face*spin(z=.42*sin(7*sent)),1.57*pulse(sent,1.0),fly)
+        // The same sparkle that flew into the lens now leads the eye
+        // up to the empty spot. No camera turn, full-screen flash or zoom.
+        if(studio.waiting && studio.age<1.09){
+            val u=studio.age/1.09
+            val up=target.mix(V(-.015,.331,.548),smooth(u))+V(-.027*sin(PI*u),.0,-.097*sin(PI*u))
+            flutter.pose(up,face*spin(z=.62*sin(5*u)),1.41*pulse(u,1.0))
+        }else flutter.pose(pos,face*spin(z=.42*sin(7*sent)),1.57*pulse(sent,1.0),fly)
         for(i in burst.indices){
             val a=2*PI*i/burst.size
             val u=((click-i*.014)/1.25).unit()
