@@ -24,7 +24,7 @@ internal class Take(val rate:Int,val mono:ShortArray) {
             return Take(hz,ShortArray(n).also { b.asShortBuffer().get(it) })
         }
         val ids=buildList {
-            addAll(listOf("boop","branches","cuckoo","lock","open","pluck","poof","reply","roof","send","swoosh","starwake","pocket","skateseq","startrail","tight","train",
+            addAll(listOf("boop","branches","cuckoo","lock","open","pluck","poof","reply","roof","send","swoosh","snapphoto","starwake","pocket","skateseq","startrail","tight","train",
                 "salute","flutter","bunny","vixen","depart","mailwheel","midnight","forest","lantern","robin",
                 "glass","strings","together","iceflight","starglide","flake","twirl","bumper","stopbell","runners"))
             addAll(AltMusic.envelopes.keys)

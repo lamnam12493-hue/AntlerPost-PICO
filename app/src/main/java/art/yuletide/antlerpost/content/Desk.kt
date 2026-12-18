@@ -39,6 +39,11 @@ internal class Desk {
     var stamps by mutableIntStateOf(0); private set
     var finished by mutableStateOf(false); private set
     var pals by mutableIntStateOf(0); private set
+    var picture by mutableIntStateOf(0); private set
+    var invited by mutableStateOf(false); private set
+    var destination by mutableIntStateOf(0); private set
+    var opening by mutableIntStateOf(0); private set
+    fun request(which:Int=0){destination=which;opening++}
     var recover by mutableStateOf(false); private set
     var notes by mutableIntStateOf(0); private set
     var hint by mutableIntStateOf(-1); private set
@@ -54,7 +59,7 @@ internal class Desk {
     private var due=0.0
     fun detach(){
         guide=-1;checkpoint="";mailStep=SnowMail.Step.QUIET;sender=0;song=false;caption="";docked=false
-        pending=null; finished=false; pals=0; recover=false; notes=0; hint=-1; stamps=0; route=emptyList(); ready=false; repeat=false; duet=false
+        pending=null; finished=false; picture=0; invited=false; destination=0; pals=0; recover=false; notes=0; hint=-1; stamps=0; route=emptyList(); ready=false; repeat=false; duet=false
     }
     fun send(message:Dispatch,nav:SpatialNavigator) {
         if(pending!=null || (!ready && !(mailStep!=SnowMail.Step.QUIET && message.partner == -8)))return
@@ -75,14 +80,14 @@ internal class Desk {
         stamps=p.stamps
         finished=p.phase==Phase.TREE && !p.inConcert
         ending=p.finale
-        pals=p.pals
+        pals=p.pals;picture=p.mail.studio.picture;invited=p.mail.studio.invited
         recover=p.canResume
         notes=p.signature.size
         hint=p.seeking
         guide=p.starGuide.kind
         checkpoint=p.bookmark
         mailStep=p.mail.step
-        sender=if(p.mail.active)p.mail.voice else p.mail.turn%5
+        sender=if(p.mail.active)p.mail.voice else p.mail.nextAnimal
         song=p.mail.previous!=null
         caption=if(p.mail.active)p.mail.caption(false) else ""
         docked= !p.ride.moving
@@ -102,8 +107,8 @@ private val cherry=Color(0xffca422e)
 private val green=Color(0xffcae1ce)
 private val water=Color(0xff41646d)
 private val pale=Color(0xffe4d8c0)
-private val people=listOf("雪兔","小狐狸","小驯鹿","小白熊","知更鸟")
-private val friends=listOf(R.drawable.friend0,R.drawable.friend1,R.drawable.friend2,R.drawable.friend3,R.drawable.friend4)
+private val people=WinterPost.animals
+private val friends=listOf(R.drawable.friend0,R.drawable.friend1,R.drawable.friend2,R.drawable.friend3,R.drawable.friend4,R.drawable.friend5)
 private val night=listOf(R.drawable.night0,R.drawable.night1,R.drawable.night2)
 
 @Composable private fun Label(value:String, size:Int=18, color:Color=pine, bold:Boolean=false){
@@ -195,16 +200,38 @@ private enum class Page { RESULT, FRIENDS, HOME, CARD, STORY, POST }
     val done=d.finished&&size==8
     val total=d.stamps.countOneBits()
     val found=d.pals.countOneBits()
-    var page by remember(done){mutableStateOf(if(done)Page.RESULT else Page.HOME)}
+    var page by remember(done,d.opening){mutableStateOf(when{
+        d.destination==2&&d.picture>0->Page.CARD
+        d.destination==1->Page.FRIENDS
+        done->Page.RESULT
+        else->Page.HOME
+    })}
     fun resume()=d.send(Dispatch.replayLastThree(),nav)
     var story by remember{mutableIntStateOf(0)}
     if(page==Page.POST || d.mailStep!=SnowMail.Step.QUIET){
         PostRoom(d,nav){page=if(done)Page.RESULT else Page.HOME}
     }else if(page==Page.STORY){
         StoryCard(d,nav,story){page=Page.FRIENDS}
-    }else if(page==Page.CARD && found==5){
-        Card("雪镇好朋友","可以用系统截图保存这份合影",{page=Page.FRIENDS}){
-            Picture(R.drawable.winter_friends,"雪镇好朋友合影",450,288)
+    }else if(page==Page.CARD && d.picture!=0){
+        var chosen by remember(d.opening,d.picture){mutableIntStateOf(d.picture)}
+        val title=when(chosen){7->"邮差也入镜";6->"六位朋友";else->"第一张合影"}
+        val photo=when(chosen){7->R.drawable.winter_postman;6->R.drawable.winter_skates;else->R.drawable.winter_friends}
+        var closeup by remember(d.opening,chosen){mutableStateOf(false)}
+        if(closeup){
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(21.dp)).background(cream)
+                .clickable(onClickLabel="缩回合影"){closeup=false},contentAlignment=Alignment.Center){
+                Picture(photo,"点一下缩回"+title,566,377)
+            }
+        }else Card(title,when(chosen){7->"这回，信封上写着邮差的名字";6->"冰上多了两道弯，小企鹅赶上啦";else->"那天，小企鹅还在等湖面结冰"},{page=Page.FRIENDS}){
+            Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel="放大合影"){closeup=true}){
+                Picture(photo,title,369,246)
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                if(d.pals and Town.EARLY_PICTURE==Town.EARLY_PICTURE)Key("第一张",chosen!=5){chosen=5}
+                if(found==6)Key("六位朋友",chosen!=6){chosen=6}
+                if(d.picture==7)Key("邮差也在",chosen!=7){chosen=7}
+                else Key(if(d.invited)"请邮差入镜" else "去邮局",d.docked&&d.ready,true){d.send(Dispatch.visit(),nav)}
+            }
         }
     }else if(page==Page.FRIENDS){
         Card("我的收藏","点邮票读故事，点头像找朋友",{page=if(done)Page.RESULT else Page.HOME}){
@@ -226,21 +253,22 @@ private enum class Page { RESULT, FRIENDS, HOME, CARD, STORY, POST }
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
                 Column(Modifier.width(100.dp)){
                     Label("动物朋友",19,text,true)
-                    Label("$found / 5",18,red,true)
+                    Label("$found / 6",18,red,true)
                 }
-                repeat(5){i->
+                repeat(6){i->
                     val met=d.pals and (1 shl i)!=0
-                    Column(Modifier.width(81.dp).clip(RoundedCornerShape(19.dp)).clickable(enabled=d.ready){
+                    Column(Modifier.width(71.dp).clip(RoundedCornerShape(19.dp)).clickable(enabled=d.ready){
                         d.send(Dispatch.findFriend(i),nav)
                     },horizontalAlignment=Alignment.CenterHorizontally){
-                        Picture(friends[i],"找"+people[i],70,70,met)
-                        Label(people[i],17,if(met)pine else water,met)
+                        Picture(friends[i],"找"+people[i],61,61,met)
+                        Label(people[i],16,if(met)pine else water,met)
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
-                if(found==5)Key("看合影"){page=Page.CARD}
-                else Label("点头像找它，找齐有合影",17,text,true)
+                if(d.picture>0)Key("看合影"){page=Page.CARD}
+                else Label("找齐六位有合影",17,text,true)
+                Key("去邮局",d.ready&&d.docked){d.send(Dispatch.visit(),nav)}
                 if(done&&total==3)Key("换首曲",d.ready){d.send(Dispatch.changeEnding(),nav)}
                 if(done||d.recover)Key("继续送礼",d.ready,true){resume()}
             }
@@ -265,7 +293,7 @@ private enum class Page { RESULT, FRIENDS, HOME, CARD, STORY, POST }
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
                 Key("我的收藏"){page=Page.FRIENDS}
-                Key(people[d.sender]+"来信"){page=Page.POST}
+                Key("去邮局",d.ready&&d.docked){d.send(Dispatch.visit(),nav)}
                 Key("弹琴"){page=Page.HOME}
                 Key("再玩完整一局",d.ready){d.send(Dispatch.fresh(),nav)}
             }
@@ -299,7 +327,8 @@ private enum class Page { RESULT, FRIENDS, HOME, CARD, STORY, POST }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                 Key("我的收藏"){page=Page.FRIENDS}
                 if(d.recover)Key("接着上次送",d.ready,true){resume()}
-                Key("身后邮局",d.ready && d.docked){page=Page.POST}
+                Key("去邮局",d.ready && d.docked){d.send(Dispatch.visit(),nav)}
+                Key("坐着回信",d.ready && d.docked){page=Page.POST}
                 if(size>=2)Key("一起弹琴",d.duet,true){nav.openWindowContainer(Desk.PAIR,"duet")}
             }
         }

@@ -6,6 +6,7 @@ import kotlin.math.*
 internal class PostOfficeArt(private val post:Post,private val mail:SnowMail) {
     private fun toy(name:String,shape:String,parent:String="")=
         post.item("ledger$name",shape,if(parent.isEmpty())"" else "ledger$parent")
+    private val hands=DeskTricks(post,mail)
     private val reverse=spin(y=PI)
     private val stars=List(2){toy("Flap$it",if(it==0)"glintMint" else "glintAmber")}
     private val glow=List(2){toy("Wake$it",if(it==0)"auraOrb3" else "auraOrb0")}
@@ -135,5 +136,5 @@ internal class PostOfficeArt(private val post:Post,private val mail:SnowMail) {
             fireworks[i].pose(pos,face*spin(z=t+a),.482*d*reveal*sin(PI*u))
         }
     }
-    fun paint(){behind();props();constellation()}
+    fun paint(){hands.paint();behind();props();constellation()}
 }

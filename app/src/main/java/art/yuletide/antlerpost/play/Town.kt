@@ -19,6 +19,13 @@ object Town {
     const val STAG=25
     const val CUB=26
     const val BIRD=27
+    // Pond and skater share a delivery lane and one visit bit. Keep all
+    // pre-skater saves and the original five friend bits in their old order.
+    val animalTargets=listOf(HARE,FOX,STAG,CUB,BIRD,RINK)
+    val animalKeys=listOf("hare","fox","fawn","cubby","robin","rink")
+    const val FRIENDS=63
+    const val EARLY_PICTURE=31
+    fun animalIndex(target:Int)=animalTargets.indexOf(target)
     const val EXTRA_COUNT=13
     fun extra(a:Int)=when(a){
         in TREE..SKY -> a-COUNT

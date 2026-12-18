@@ -55,10 +55,15 @@ class Neighbours(private val post:Post,private val rail:RailService) {
         val fly=smooth((v-.094)/.814)
         return r.mix(s,fly)+V(.0,.131*sin(PI*fly)+.066*abs(sin(.941*t))+.021*sin(3.316*t),.317*sin(fly*PI))
     }
+    var chosenBird=0
+    private fun birdAt(i:Int,t:Double,echo:Double=.0):V{
+        val k=t-i*.476
+        return perch(k)+V(-i*.048,-i*.038+.051*abs(sin(2.46*k))+.181*echo,i*.073+i*.154*echo)
+    }
     fun destination(i:Int,t:Double):V=when(i){
         Town.STAG->Valley.walk(3,hillside(t))+V(.0,.217,.044)
         Town.CUB->Valley.walk(4,alley(t))+V(.0,.163,.0)
-        Town.BIRD->perch(t)
+        Town.BIRD->birdAt(chosenBird,t)
         Town.MAIL->Valley.walk(0,street(t))+postOff
         Town.HARE->Valley.walk(1,bridge(t))+V(.0,.112+.032*bounce(t),.0)
         else->Valley.walk(2,path(t))+V(.0,.099,.018)
@@ -194,7 +199,7 @@ class Neighbours(private val post:Post,private val rail:RailService) {
             val k=t-i*.476
             val f=.387*k
             val pace=min(1.0,abs(cos(f))*1.47)
-            val a=perch(k)+V(-i*.048,-i*.038+.051*abs(sin(2.46*k))+.181*echo,i*.073+i*.154*echo)
+            val a=birdAt(i,t,echo)
             val scale=if(i==0)1.077 else .814-i*.053
             birds[i].pose(a,spin(.093*sin(5.16*t),1.269*tanh(cos(f)*4.8)+.196*sin(2.237*k),-.173*sin(7.241*k)+.751*echo),scale)
             for(j in 0..1){

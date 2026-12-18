@@ -8,11 +8,11 @@ internal class GuestBand(private val post:Post) {
     private val parts=mutableListOf<Toy>()
     private fun piece(id:String,mesh:String,parent:String="")=post.item("guest$id",mesh,
         if(parent=="")"" else "guest$parent").also{parts.add(it)}
-    private val bodies=listOf("hare","fox","courser","cubby","robin").mapIndexed{i,s->piece("Body$i",s)}
-    private val snow=List(5){piece("Snow$it","clump")}
-    private val light=List(5){piece("Light$it","auraOrb0")}
-    private val base=List(5){piece("Ring$it","rim")}
-    private val gold=List(5){piece("Star$it","focus")}
+    private val bodies=listOf("hare","fox","courser","cubby","robin","runner").mapIndexed{i,s->piece("Body$i",s)}
+    private val snow=List(bodies.size){piece("Snow$it","clump")}
+    private val light=List(bodies.size){piece("Light$it","auraOrb0")}
+    private val base=List(bodies.size){piece("Ring$it","rim")}
+    private val gold=List(bodies.size){piece("Star$it","focus")}
     private val bunny=piece("Bunny","hareHead","Body0")
     private val ears=List(2){piece("Ear$it","hareEar","Bunny")}
     private val fox=piece("Vixen","foxHead","Body1")
@@ -26,8 +26,15 @@ internal class GuestBand(private val post:Post) {
     private val lamp=piece("Lamp","cubLamp","Body3")
     private val boots=List(2){piece("Boot$it","cubBoot","Body3")}
     private val wings=List(2){piece("Wing$it","robinWing","Body4")}
-    private val scales=doubleArrayOf(1.04,1.13,.64,.83,1.93)
-    private val lift=doubleArrayOf(.0,.0,.115,.0,.042)
+    private val scales=doubleArrayOf(1.04,1.13,.64,.83,1.93,1.17)
+    private val lift=doubleArrayOf(.0,.0,.115,.0,.042,.0)
+    private val postie=piece("Host","postie")
+    private val bag=piece("Bag","mailBag","Host")
+    private val cap=piece("Cap","mailCap","Host")
+    private val shoes=List(2){piece("Shoe$it","mailBoot","Host")}
+    private val arms=List(2){piece("Arm$it","mailSleeve","Host")}
+    private val lineup=doubleArrayOf(-.073,.235,.126,-.196,.124,.047)
+    private val heights=doubleArrayOf(.253,.208,.225,.211,.336,.245)
     private var active=true
     private fun hide(){
         if(!active)return
@@ -89,11 +96,11 @@ internal class GuestBand(private val post:Post) {
             val hit=pulse(t-m.last,.385)
             val joy=if(party) .9 else if(m.step==SnowMail.Step.DUET) .8 else .245
             val liftOnBeat=max(hit,max(.0,sin(PI*phase)).pow(2.0)*joy)
-            val x=if(party)(2-i)*.111 else if(m.heart>0.0).112*m.heart else .0
-            val h=if(party).266-abs(x)*.219 else .231-.17*abs(x)
-            val d=if(front)1.36 else if(party).539 else .711
+            val x=if(party)(2.5-i)*.099 else if(m.heart>0.0).112*m.heart else .0
+            val h=if(party).266-abs(x)*.219 else .224-.17*abs(x)
+            val d=if(front)1.36 else if(party).489 else .711
             val f=d*a
-            val q=spin(-.084,if(front).0 else PI,.041*sin(t*3+i))
+            val q=spin(if(front)-.084 else .372,if(front).0 else PI+atan2(x,.533),.041*sin(t*3+i))
             val seat=post.ride.origin+if(front)V(-x*2.53,.092+.014*sin(t*3),-1.28)
                 else V(x,h+.0044*cos(t*3.03+i)-.04*(1-a),.499+.01*sin(i+t))
             val s=f*scales[i]
@@ -108,8 +115,54 @@ internal class GuestBand(private val post:Post) {
             pose(i,phase,liftOnBeat,t)
         }
     }
+    /** The photographer runs in on the timer. Keep the real town actors
+     * and the visitor's head stationary, animate the little roof cast only. */
+    private fun countdown(s:Photograph){
+        active=true
+        for(n in parts)n.shown=false
+        val t=s.age
+        val still=1-smooth((t-2.45)/.55)+smooth((t-3.8)/.62)
+        val out=1-smooth((t-5.23)/.74)
+        val q=spin(.0,PI,.0)
+        val anchor=post.ride.origin
+        for(i in bodies.indices){
+            val a=pop((t-.079*i)/.611)*out
+            if(a<.0001)continue
+            val dance=if(i==4).5+.5*cos(t*8) else pulse(t-.482-.066*i,.7)+pulse(t-4.02-.046*i,.56)
+            val x=lineup[i]+(if(s.withPostman).0 else .023*cos(.17+1.23*i))
+            val seat=anchor+V(x,heights[i]+.025*still*dance-.042*(1-a),if(i==4).562 else .536+.019*cos(1.53*i))
+            val d=a*(if(i==4).441 else .594)
+            val scale=d*scales[i]
+            if(i!=4)snow[i].pose3(seat,q,V(3.14,.837,2.233)*d)
+            val yaw=when(i){2->-1.043;5->.118+2*PI*smooth((t-.291)/1.17);else->.64*x+.23*still*cos(5*t+i)}
+            val face=spin(.0,PI+atan2(x,.537),.0)*spin(if(i==4).581 else .433)
+            val rot=face*spin(.071*still*dance,yaw-.603*x,.098*cos(t*3.1+i))
+            val bias=if(i==2)-.02 else .0
+            bodies[i].pose(seat+q*V(bias,lift[i]*scale+.006,.0),rot,scale)
+            pose(i,t*1.64+.26*i,.2+.68*still*dance,t)
+        }
+        if(!s.withPostman)return
+        val along=smooth((t-.637)/2.121)
+        val run=sin(PI*along)
+        val march=sin(15*t)*run
+        val alpha=pop((t-.39)/.59)*out
+        if(alpha<.0001)return
+        val h=V(-.43+.436*along,.183+.112*along+.039*run+.023*abs(march),.629+.055*run)
+        val yaw=-1.041*run+.079
+        postie.pose(anchor+h,q*spin(.477-.228*run,yaw,.111+.113*march),.856*alpha)
+        bag.pose(V(.037,.047,.012),spin(x=.13+.219*march,y=.164,z=.089))
+        val toss=pulse(t-1.88,1.09)
+        cap.pose(V(.01*toss,.138+.061*toss,.004),spin(-.085,.193*toss,.135-.559*toss))
+        for(j in 0..1){
+            val d=2.0*j-1
+            shoes[j].pose(V(d*.0157,.0314,.0),spin(-.776*march*d,.153*d,.055*d))
+            val wave=if(j==1)1.86*along+.24*sin(t*13)*still*along else .0
+            arms[j].pose(V(.0291*d,.079,.002),spin(.73*march*d-.12,.211*d,.407*d+wave))
+        }
+    }
     fun paint(){
         val m=post.mail
+        if(!m.active && m.studio.posing){countdown(m.studio);return}
         val party=!m.active && post.time-m.partyAt<6.02 && !post.inConcert
         if(m.active||party){overRoof(m,party);return}
         val t=post.songTime
@@ -123,14 +176,14 @@ internal class GuestBand(private val post:Post) {
             if(post.pals and (1 shl i)==0)continue
             val phase=(t-.39)/Town.TICK-.79*index
             val fade=pop(phase/1.4)*(1-smooth((t-5.03-.094*index)/.601))
-            val x=(index-(post.palCount-1)*.5)*.239
+            val x=(index-(post.palCount-1)*.5)*(if(post.palCount==6).205 else .239)
             val h=max(.0,sin(PI*phase)).pow(2.0)
             val e=level.energy*.55+level.shimmer*.35
             val y=.215+.107*room-.092*abs(x)+.014*cos(t*2.4+i)
             val v=V(x,y-.056*(1-fade),-1+.057*x*x)
             val seat=post.ride.origin+v*d
             val q=spin(-.171,.0,.059*sin(t*3+i))
-            val u=fade*d
+            val u=fade*d*(if(post.palCount==6).919 else 1.0)
             base[i].pose(seat,q,u*.865)
             snow[i].pose3(seat+V(.0,.007,.0),q,V(2.52,.874,2.001)*max(.001,u),u>.001)
             val glint=seat+V(-.077,.033,.049)*u

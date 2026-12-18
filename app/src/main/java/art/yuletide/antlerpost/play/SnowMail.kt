@@ -14,12 +14,18 @@ internal class SnowMail(private val p:Post){
         val emblem=V(.0,.178,.539)
         val cup=V(.249,-.094,.538)
         val weight=V(-.242,-.091,.536)
-        val pen=V(.0,-.104,.533)
-        val paper=V(.116,-.109,.527)
+        val pen=V(-.004,-.091,.529)
+        val lamps=listOf(V(.292,.099,.554),V(-.292,.099,.554),V(.0,-.43,.541))
+        val paper=V(.111,-.103,.516)
+        // Presents in the well below the counter. Their colours follow the
+        // same eight families as the cubbies above. Positions are in sled space.
+        val boxes=listOf(V(.186,-.265,.604),V(.064,-.284,.571),V(-.026,-.296,.584),
+            V(-.141,-.266,.616),V(-.231,-.285,.533),V(.334,-.279,.507),
+            V(-.340,-.267,.514),V(-.334,-.173,.501))
         fun shelf(i:Int)=V((1.5-i%4)*.134762,if(i<4).0733 else -.0467,.564)
         private val soundMap=intArrayOf(-12,-8,-5,0,-10,-5,-3,4)
-        private val companion=intArrayOf(1,5,0,4,3)
-        private val root=intArrayOf(0,-5,-3,-8,-12)
+        private val companion=intArrayOf(1,5,0,4,3,3)
+        private val root=intArrayOf(0,-5,-3,-8,-12,-5)
         private val options=arrayOf("0145","2637")
 
         private val objectKeys=listOf("warmCup","postScale","quill","paperStack")
@@ -43,7 +49,8 @@ internal class SnowMail(private val p:Post){
     val age get()=p.time-changedAt
     val voice get()=call.voice
     val sender get()=WinterPost.animals[voice]
-    val nextSender get()=WinterPost.animals[turn%5]
+    val nextAnimal get()=turn%WinterPost.animals.size
+    val nextSender get()=WinterPost.animals[nextAnimal]
     private var question=""
     val prompt get()=if(foreign)"有人把一小段旋律寄给了你。" else question
     val response get()=if(replaying)"雪镇还记得，你上次唱给它的歌。" else WinterPost.answer(voice,matched)
@@ -53,18 +60,61 @@ internal class SnowMail(private val p:Post){
     private var score=call
     private val pressed=DoubleArray(8){-1000.0}
     private val accents=DoubleArray(2){-1000.0}
-    private val eggs=DoubleArray(4){-1000.0}
+    private val eggs=DoubleArray(5){-1000.0}
     var recentKey=-1;private set
     var last=-1000.0;private set
     var note="";private set
+    var topic=-1; private set
+    private fun say(i:Int,s:String){topic=i;note=s;noticedAt=p.time}
     private var musicBox=""
     private var repeatIndex=0
     private var unroll=0.0
     private var notes=""
     val sample get()=notes
+    // The letters are safe to browse. Only a deliberate call to this action
+    // can dispatch a present. An already lit window simply plays its phrase.
+    val selected get()=if(!active&&!studio.posing&&topic in 0..7&&canOpen())topic else -1
+    fun useAddress(i:Int):Boolean {
+        if(i !in 0..7||selected!=i)return false
+        if(p.lit[i]){
+            if(!p.canRepeat())return false
+            p.tap("house$i")
+            return true
+        }
+        if(p.phase!=Phase.READY)return false
+        p.stopFinding()
+        clear()
+        p.tap("house$i")
+        return p.phase==Phase.ASSIST
+    }
     var partyAt=-1000.0;private set
     private var gathered=0
+    var guideFrom=-1;private set
+    var guideTo=-1;private set
+    private var called=-1000.0
+    val guideAge get()=p.time-called
+    val guiding get()=guideFrom>=0 && guideAge<3.83 && !studio.posing && !active && !p.inConcert
+    private fun hush(){guideFrom=-1;guideTo=-1}
+    private fun whistle(side:Int){
+        if(!canOpen()||studio.posing||guideAge<.342)return
+        guideFrom=side;called=p.time
+        val visit=when(side){
+            0->listOf(0,4,1,5,2,6,3,7)
+            1->listOf(3,7,2,6,1,5,0,4)
+            else->listOf(5,6,4,7,1,2,0,3)
+        }
+        guideTo=if(studio.invited&&!studio.printed)-1 else visit.firstOrNull{!studio.read(it)}?:-1
+        p.sound(if(side==2)"boop" else "glass",lamps[side]*Town.WORLD,.39,if(side==1)1.166 else .92)
+        p.sound("robin",(if(guideTo<0)Photograph.camera else shelf(guideTo))*Town.WORLD,.484,1.077)
+        say(13,when{
+            guideTo>=0->"啾！"+Photograph.homes[guideTo]+"的信还没拆呢。"
+            studio.printed->"小声点，知更鸟在模仿快门。咔嚓！"
+            else->"啾！邮差到啦。跟我去找相机！"
+        })
+        if(guideTo<0&&studio.printed)p.sound("snapphoto",Photograph.camera*Town.WORLD,.32,1.49)
+    }
     private var repriseIndex=-1
+    val studio=Photograph(p)
     private val illustration=PostOfficeArt(p,this)
     val heart get()=if(step==Step.DUET)min(1.0,age/1.02) else if(step==Step.SENT)1.0 else 0.0
     val glowKey get()=when {
@@ -92,16 +142,17 @@ internal class SnowMail(private val p:Post){
         previous=song;turn=n;saved="$turn:"+song.code
     }
     fun clear(){
+        hush();called=-1000.0
         step=Step.QUIET;note="";notes="";musicBox="";recentKey=-1;last=-1000.0
         accents.fill(-1000.0);pressed.fill(-1000.0);eggs.fill(-1000.0)
-        gathered=0;partyAt=-1000.0;repriseIndex=-1
+        gathered=0;partyAt=-1000.0;repriseIndex=-1;studio.clear();topic=-1
         answer="";gaps="";foreign=false;replaying=false;matched=false
     }
     private fun canOpen()=p.atRest&& !p.ride.moving
     private fun phase(value:Step){step=value;changedAt=p.time;cursor=0}
     private fun start(song:BellSong,guest:Boolean=false):Boolean{
-        if(!active && !canOpen())return false
-        p.stopFinding()
+        if(studio.waiting || !active && !canOpen())return false
+        p.stopFinding();hush();studio.clear();topic=-1
         if(step==Step.QUIET||step==Step.SENT)question=WinterPost.question(turn)
         call=song;foreign=guest;replaying=false;matched=false
         note="";answer="";gaps="";musicBox="";lastAnswer=-10.0
@@ -133,10 +184,10 @@ internal class SnowMail(private val p:Post){
                 else->false
             }
             LEAVE->{
-                if(!active)return false
+                if(!active){clear();return true}
                 p.sound("stop",Z,1.0,1.0)
                 p.sound("pluck",Post.home,.31,.92)
-                phase(Step.QUIET);note="";recentKey=-1;last=-1000.0
+                phase(Step.QUIET);note="";topic=-1;recentKey=-1;last=-1000.0
                 pressed.fill(-1000.0);accents.fill(-1000.0)
                 true
             }
@@ -180,7 +231,7 @@ internal class SnowMail(private val p:Post){
             val song=BellSong(voice,answer,gaps)
             matched=call.sides==song.sides
             previous=song
-            turn=if(turn>=999999)5 else turn+1
+            turn=if(turn>=999999)6 else turn+1
             saved="$turn:"+song.code
             duet(song)
         }
@@ -190,12 +241,12 @@ internal class SnowMail(private val p:Post){
         phase(Step.DUET);due=p.time+.542
     }
     private fun prop(i:Int){
-        if(sinceProp(i)<.52)return
-        if(!active)front=false
-        noticedAt=p.time
+        if(sinceProp(i)<.48)return
+        if(!active){front=false;hush()}
+        topic=8+i;noticedAt=p.time
         eggs[i]=p.time
-        if(i<3)gathered=gathered or (1 shl i)
-        if(gathered==7){
+        if(i<3 && !active)gathered=gathered or (1 shl i)
+        if(gathered==7 && !studio.posing){
             partyAt=p.time;gathered=0
             p.sound("together",emblem,.46,1.0)
         }
@@ -208,15 +259,31 @@ internal class SnowMail(private val p:Post){
                 repeatIndex=0;unroll=p.time+.29
                 if(notes.isEmpty())"羽毛笔在唱歌。划过信封，再来找它。" else "你弹的这几下，羽毛笔记住了。"
             }
-            else->{if(active)return;command(START);return}
+            3->{if(active)return;command(START);return}
+            else->{partyAt=-1000.0;gathered=0;studio.take();studio.cue}
         }
     }
     /** Handle only cabinet actions while browsing. During a letter, monopolise
      * the musical inputs so that no route can advance underneath an answer. */
     fun input(key:String):Boolean{
         val k=if(key.startsWith("replyNote"))key.drop(9).toIntOrNull()?:-1 else -1
+        val box=if(key.startsWith("giftBox"))key.drop(7).toIntOrNull()?:-1 else -1
+        val lamp=when(key){"porch0"->0;"porch1"->1;"brass"->2;else->-1}
+        if(key=="scout"){
+            if(guiding && guideAge>=.87)input(if(guideTo>=0)"replyNote$guideTo" else "camera")
+            return true
+        }
+        if(lamp>=0){
+            if(!active)whistle(lamp)
+            else if(lamp<2&&step==Step.YOURS)side(lamp)
+            else command(REPEAT)
+            return true
+        }
+        if(studio.waiting&&(k>=0||box>=0||key in objectKeys||key=="postWing"))return true
         if(active){
             when{
+                key=="camera"->{eggs[4]=p.time;p.sound("lock",Photograph.camera*Town.WORLD,.31,1.116);say(12,"收好这封信，我们就能拍照啦。")}
+                box in 0..7->write(box)
                 key=="nose"||key=="tree"||key=="parcel"||key=="reply"->command(LEAVE)
                 key=="postWing"||key=="paperStack"->command(if(step==Step.SENT)START else REPEAT)
                 key=="quill"->command(REPEAT)
@@ -228,28 +295,45 @@ internal class SnowMail(private val p:Post){
             }
             return true
         }
+        if(key=="camera"){
+            if(canOpen()&&!studio.waiting)prop(4)
+            return true
+        }
+        if(box in 0..7){
+            if(canOpen() && since(box)>=.124){
+                hush();musicBox="";ring(box)
+                p.sound("poof",boxes[box]*Town.WORLD,.33,1.02+.06*box)
+                say(box,studio.open(box,true))
+            }
+            return true
+        }
         if(key=="postWing"){front=false;command(START);return true}
         val i=objectKeys.indexOf(key)
         if(i>=0){if(canOpen())prop(i);return true}
         if(k !in 0..7)return false
         if(!canOpen()||since(k)<.074)return true
+        hush()
         if(k==recentKey && since(k) in .074.. .60 && p.lit[k] && p.canRepeat() && musicBox.isEmpty()){
             note="";return false
         }
         musicBox=""
         notes=(notes+('0'+k)).takeLast(4)
-        noticedAt=p.time;ring(k);note=WinterPost.postcards[k]
+        ring(k);say(k,studio.open(k))
         return true
     }
 
     fun caption(back:Boolean):String{
         if(p.inConcert)return "听，雪镇在唱歌"
         if(back && !active){
+            if(studio.posing)return studio.cue
+            if(p.time-noticedAt<4.2 && note.isNotEmpty())return note
+            if(selected>=0 && !studio.invited)return "读过 "+studio.opened.countOneBits()+" / 8　碰檐灯请鸟儿带路"
             if(p.time-partyAt<5.8)return "嘘，屋顶上开舞会了！"
-            if(p.time-noticedAt<3.0 && note.isNotEmpty())return note
+            if(studio.invited&&!studio.printed)return "点桌上的照相机，叫邮差一起拍！"
+            if(studio.printed && (p.time/5.5).toInt()%4==0)return "再拆一次，看看大家拍完照写了什么"
             return when((p.time/5.5).toInt()%4){
-                0->"点信徽拆信，点信封弹琴"
-                1->"尝尝左手边的热可可"
+                0->"打开八个信格，请邮差也来合影"
+                1->"碰屋檐的灯，请知更鸟带路"
                 2->"点羽毛笔，听刚才的几声"
                 else->"双击收到的信，重听小节"
             }
@@ -270,7 +354,7 @@ internal class SnowMail(private val p:Post){
         }
     }
     fun onConcert(){
-        musicBox="";note="";partyAt=-1000.0;repriseIndex=if(previous!=null)0 else -1
+        musicBox="";note="";partyAt=-1000.0;hush();studio.clear();repriseIndex=if(previous!=null)0 else -1
         due=.176
     }
     private fun carry(){
@@ -289,6 +373,7 @@ internal class SnowMail(private val p:Post){
         val now=p.time
         if(p.inConcert){carry();return}
         if(step==Step.QUIET){
+            studio.tick()
             if(musicBox.isNotEmpty()&&now>=unroll){
                 ring(musicBox[repeatIndex]-'0',.64)
                 repeatIndex++;unroll+=.315

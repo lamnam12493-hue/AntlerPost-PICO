@@ -194,16 +194,16 @@ class PostalTest {
         p.waitFor(4.9)
         assertTrue(notes[0].second.x<0 && notes[1].second.x>0 && notes[0].second.z>0)
     }
-    @Test fun fiveFriendsKeepVaryingTheirReply(){
+    @Test fun sixFriendsKeepVaryingTheirReply(){
         var previous:BellSong?=null
         val letters=mutableSetOf<String>()
         for(n in 0..329){
             val s=BellSong.invitation(n,previous)
-            assertEquals(n%5,s.voice)
+            assertEquals(n%6,s.voice)
             assertEquals(s,BellSong.read(s.code))
             assertEquals(s.gaps.length,s.tune.length-1)
             assertTrue(s.tune.length in 3..5)
-            if(n>=5){
+            if(n>=6){
                 assertEquals(previous!!.sides.last(),s.sides.first())
                 assertFalse(s.sides.contains("000")||s.sides.contains("111"))
             }

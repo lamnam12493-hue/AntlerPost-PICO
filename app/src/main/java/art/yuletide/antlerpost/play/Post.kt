@@ -61,10 +61,10 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     private val tags=List(COUNT){item("tag"+it,parent="tree")}
     private val bellFall=List(5){item("fallenBell"+it,"jingler")}
     private val runner=item("runner")
+    private val skateMarks=List(8){item("blade$it",if(it%2==0)"auraOrb3" else "glintMint")}
     private val floats=List(6){item("tracer"+it,"spark")}
     private val waltz=List(COUNT){item("chorus"+it,"light"+it)}
     private var skyFrom=Z
-    private var lakeStart = -1.0
     private var lastLockTone = -2.0
     private val glow=List(COUNT){item("glow"+it,"light"+it)}
     private val catchlight=item("catchlight","mark")
@@ -157,7 +157,9 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     // Only actual visits count. Mailboxes, location hints and repeated taps do not.
     var pals=0; private set
     val palCount get()=pals.countOneBits()
-    val bestFriends get()=pals==31
+    val bestFriends get()=pals==Town.FRIENDS
+    val hasPicture get()=pals and Town.EARLY_PICTURE==Town.EARLY_PICTURE
+    val lookingFor get()=Town.animalIndex(seeking)
     var seeking=-1; private set
     var newPal=-1; private set
     private var metAt=-60.0
@@ -167,7 +169,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     private val beacon=item("pawGlow","auraOrb0")
     val canResume get()=bookmark.isNotEmpty()&&order.isEmpty()&&phase==Phase.READY&&atRest
     fun restoreBook(friends:Int,save:String){
-        pals=if(friends in 0..31)friends else 0
+        pals=if(friends in 0..Town.FRIENDS)friends else 0
         bookmark=""
         if(save.length!=10 || save[8]!=':' || save.take(8).toSet()!=('0'..'7').toSet())return
         val theme=Finale.entries.firstOrNull{it.bit==save.last()-'0'} ?: return
@@ -176,9 +178,10 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         previous=theme;bookmark=save
     }
     fun findFriend(index:Int):Boolean{
-        if(!atRest||index !in 0..4)return false
-        seeking=Town.HARE+index
-        val p=residents.destination(seeking,time)
+        if(!atRest||index !in Town.animalTargets.indices)return false
+        residents.chosenBird=0
+        seeking=Town.animalTargets[index]
+        val p=intercept(seeking,time)
         cue("glass",p,.38,1.19)
         return true
     }
@@ -214,7 +217,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
             fired[i]=time-2.5
             lit[i]=true;rail.wake(i,order.size);order.add(i)
         }
-        railway.dispatch();lakeStart=time
+        railway.dispatch()
         cue("pluck",home,.6,1.17)
         drawScene()
         return true
@@ -241,7 +244,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         order.clear();lit.fill(false);fired.fill(-8.0);bounce.fill(-8.0);shine.fill(-8.0)
         bonusTimes.fill(-32.0);discovered.fill(false);roofIndex=-1;repeated=false
         frost=-10.0;cheer=-10.0;lastNose=-10.0;recoil=-10.0;fling=-10.0;replay=-40.0;lastBell=-1.0
-        melody=-1;ride.reset();rail.reset();signature.clear();skyScore.reset();lighting.reset();choir.reset();railway.reset();charms.clear();lakeStart=-1.0;lastLockTone=-2.0
+        melody=-1;ride.reset();rail.reset();signature.clear();skyScore.reset();lighting.reset();choir.reset();railway.reset();charms.clear();lastLockTone=-2.0
         effort=0.0;draw=Z;reach=Z;target=-1;picked=-1;misses=0;sent=0
         lastStep=0;lastLock=-1;go(Phase.READY);drawScene()
     }
@@ -264,10 +267,12 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
             return
         }
         val letter=key.startsWith("replyNote")
+        val bird=when(key){"robin"->0;"robin1"->1;"robin2"->2;else->-1}
+        if(bird>=0 && atRest)residents.chosenBird=bird
         val i=when(key){
             "spruce"->Town.TREE;"clock"->Town.CLOCK;"train"->Town.TRAIN;"rink"->Town.RINK
             "postie"->Town.MAIL;"hare"->Town.HARE;"fox"->Town.FOX
-            "fawn"->Town.STAG;"cubby"->Town.CUB;"robin"->Town.BIRD
+            "fawn"->Town.STAG;"cubby"->Town.CUB;"robin","robin1","robin2"->Town.BIRD
             "snow"->Town.SNOW;"comet"->Town.SKY
             else->if(key.startsWith("house"))key.drop(5).toIntOrNull()?:-1
                 else if(letter)key.drop(9).toIntOrNull()?:-1 else -1
@@ -340,6 +345,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     }
     fun begin():Boolean{
         if(phase!=Phase.READY||mail.active)return false
+        residents.chosenBird=0
         ride.ready();go(Phase.PULL);draw=Z;reach=Z;stretch=Z;tracking=false;aim=0.0;effort=0.0;target=-1;lastLock=-1;lastStep=0
         cue("pluck",home,.7,.91);return true
     }
@@ -381,7 +387,14 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         aim=-draw.x/Town.STEP;effort=charge(draw)
         if(age>=.38)launch()
     }
+    private fun skater(t:Double):V{
+        val a=t*2*PI/6.97
+        // Follow the open strip of ice between the bridge and the sled.
+        // On the old loop both mittens and the right bell hid the skater.
+        return V(.326+.087*sin(a),-.651-.008*cos(a),-1.222+.052*cos(a))
+    }
     private fun intercept(i:Int,t:Double):V=when(i){
+        Town.RINK->skater(t)+V(.0,.104,.0)
         Town.TRAIN->railway.destination(t)
         in Town.MAIL..Town.BIRD->residents.destination(i,t)
         else->Town.spot(i,ride.lane(aim,effort),effort)
@@ -418,10 +431,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         repeated=lit[target]
         if(!repeated){
             order.add(target);lit[target]=true;fired[target]=time
-            when(order.size) {
-                2 -> railway.dispatch()
-                4 -> lakeStart=time
-            }
+            if(order.size==2) railway.dispatch()
         }
         cue("pocket",end,if(repeated).342 else .447,1.04-.013*target)
         perform(target,order.indexOf(target),false)
@@ -429,9 +439,10 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     private fun surprise(a:Int) {
         if(a<COUNT)return
         val id=Town.extra(a)
-        if(a in Town.HARE..Town.BIRD){
+        if(a==Town.MAIL)mail.studio.invite()
+        val index=Town.animalIndex(a)
+        if(index>=0){
             if(a==seeking)seeking=-1
-            val index=a-Town.HARE
             val bit=1 shl index
             if(pals and bit==0){
                 pals=pals or bit;newPal=index;metAt=time
@@ -789,15 +800,25 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         residents.pose()
         charms.pose()
         parade.pose()
-        iceMarker.pose(Town.ice+V(.0,.026,.0),identity,5.31+.651*sin(2.7*t))
-        val visits=if(inConcert)songTime else if(lakeStart>=.0)t-lakeStart else .0
-        val skating=visits*2*PI/(if(inConcert)3.51 else 6.97)
-        val rise=(if(inConcert)1.0 else pop(visits/.69)) * (1.0-pulse(rinkTime,2.94))
-        runner.pose(Town.ice+V(.159*sin(skating),.002+.026*beat,.057*cos(skating)),
-            spin(x=-.065,y=-.255+.437*cos(skating),z=.232*sin(skating)),rise,visits>.0)
+        iceMarker.pose(skater(t)+V(.0,.013,.0),identity,3.8+.36*sin(2.7*t))
+        for(i in skateMarks.indices){
+            val j=i/2
+            val lag=.137+j*.218
+            val pos=skater(t-lag)+V(.016*(if(j%2==0)1 else -1),.008,.0)
+            val shine=(1-.169*j)*(.63+.27*sin(t*5.1-j))* (1+1.5*pulse(rinkTime-lag,1.738))
+            skateMarks[i].pose(pos,spin(-.44,.0,t*2.1+j),shine*if(i%2==0)1.439 else .333)
+        }
+        val skating=t*2*PI/6.97
+        val spinTime=((rinkTime-.083)/1.32).unit()
+        val leap=sin(PI*spinTime)
+        val glide=skater(t)+V(.0,.057*leap+.023*beat,.0)
+        runner.pose(glide,spin(x=-.086+.226*leap,
+            y=-.218+.531*cos(skating)+2*PI*smooth(spinTime),
+            z=.183*sin(skating)-.248*leap),1.061+.071*leap)
         val slide=(rinkTime/2.56).unit()
-        skate.pose(Town.ice+V(.192*sin(slide*PI*2-.51),.048+.054*abs(sin(slide*PI*3)),.088*sin(slide*PI*3)),
-            spin(.06,slide*PI*5,.307*sin(slide*PI*5)),.77*pop(slide/.18)*(1-smooth((slide-.827)/.173)),slide<1)
+        val a=slide*PI*3.0
+        skate.pose(glide+V(.094*sin(a),.144+.066*abs(sin(a))-.125*smooth(slide),.073*cos(a)),
+            spin(.06,slide*PI*5,.307*sin(a)),.77*pop(slide/.18)*(1-smooth((slide-.827)/.173)),slide<1)
         val ft=min(firTime,slideTime)
         for(i in dust.indices){
             val a=i*2.39996;val u=((ft-i*.05)/.935).unit()
@@ -823,7 +844,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         val heldOn=phase==Phase.PULL||phase==Phase.ASSIST
         val extra=target>=COUNT&&heldOn
         val guideOn=seeking!=-1 && atRest
-        val point=if(guideOn)residents.destination(seeking,t)+V(.0,if(seeking==Town.BIRD).078 else .124,.0) else Z
+        val point=if(guideOn)intercept(seeking,t)+V(.0,if(seeking==Town.BIRD).078 else if(seeking==Town.RINK).093 else .124,.0) else Z
         guideStar.pose(point+V(.0,.011*sin(4.4*t),.0),spin(z=.25*sin(4.4*t)),if(seeking==Town.BIRD)5.3 else 4.1,guideOn)
         beacon.pose(point,identity,7.6+1.1*sin(4.4*t),guideOn)
         star.pose(if(extra)destination()+V(.0,.043,.0) else Z,spin(z=t*1.52),if(target==Town.TRAIN||target==Town.MAIL)5.31 else 3.18,extra)

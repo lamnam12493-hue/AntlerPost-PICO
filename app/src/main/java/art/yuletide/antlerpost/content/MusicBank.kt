@@ -240,6 +240,7 @@ internal val musicIds=mapOf(
     "skateseq" to R.raw.skateseq,
     "starglide" to R.raw.starglide,
     "startrail" to R.raw.startrail,
+    "snapphoto" to R.raw.snapphoto,
     "starwake" to R.raw.starwake,
     "stopbell" to R.raw.stopbell,
     "strings" to R.raw.strings,

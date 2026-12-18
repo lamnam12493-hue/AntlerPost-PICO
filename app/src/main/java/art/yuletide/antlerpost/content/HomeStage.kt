@@ -41,10 +41,11 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
     private var carriage=Z
     private var saved=album.getInt("stamps",0) and Finale.ALL
     private var buddies=album.getInt("friends",0)
+    private var journal=album.getInt("photoJournal",0)
     private var checkpoint=album.getString("lastConcert","").orEmpty()
     private var song=album.getString("song","").orEmpty()
     private val game=Post(music::cue).apply {
-        restoreStamps(saved);restoreBook(buddies,checkpoint);mail.restore(song)
+        restoreStamps(saved);restoreBook(buddies,checkpoint);mail.restore(song);mail.studio.restore(journal)
     }
     private val hands=DeliveryHands(game)
     private val lights=HouseLights()
@@ -87,7 +88,9 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
                 "pawStar"->hit(obj,"pawStar",V(.032,.032,.02))
                 "cubby"->hit(obj,"cubby",V(.124,.235,.112),V(.0,.109))
                 "fawn"->hit(obj,"fawn",V(.212,.265,.141),V(.0,.022))
-                "robin0"->hit(obj,"robin",V(.119,.101,.143),V(.0,.012))
+                "ledgerScout"->hit(obj,"scout",V(.078,.068,.079),V(.0,.012))
+                "runner"->hit(obj,"rink",V(.132,.163,.11),V(.0,.078,.0))
+                "robin0","robin1","robin2"->hit(obj,if(part.id=="robin0")"robin" else part.id,V(.119,.101,.143),V(.0,.012))
                 "fox"->hit(obj,"fox",V(.119,.146,.163),V(.0,.077,.021))
                 "hare"->hit(obj,"hare",V(.102,.187,.101),V(.0,.086))
                 "postie"->hit(obj,"postie",V(.116,.187,.112),V(.0,.084))
@@ -115,15 +118,27 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         }
         for(i in 0..7)place("replyNote$i",SnowMail.shelf(i),V(.129,.097,.042))
         place("postWing",SnowMail.emblem,V(.114,.105,.049))
+        for(i in 0..1)place("porch$i",SnowMail.lamps[i],V(.062,.085,.066))
+        place("brass",SnowMail.lamps[2],V(.153,.086,.046))
         place("paperStack",SnowMail.paper,V(.095,.042,.054))
         place("quill",SnowMail.pen,V(.086,.057,.052))
         place("warmCup",SnowMail.cup,V(.081,.073,.056))
         place("postScale",SnowMail.weight,V(.089,.071,.054))
+        place("camera",Photograph.camera,V(.097,.071,.058))
+        for(i in 0..7)place("giftBox$i",SnowMail.boxes[i],V(if(i==2).078 else .109,if(i==7).079 else .101,.085))
+        fun sign(surface:Entity,left:String,center:String,right:String){
+            // The endpoints align with the two gold pills in Postmark's texture.
+            for((i,name) in listOf(left,center,right).withIndex()){
+                val piece=Entity().also{surface.addChild(it)}
+                piece.pose().position=V((i-1)*.161,.0,.0).pico()
+                hit(piece,name,V(if(i==1).214 else .106,.052,.018))
+            }
+        }
         returnAddress=Postmark(scene,true)
-        hit(returnAddress.sign,"postDoor",V(.43,.052,.018))
+        sign(returnAddress.sign,"postDoor","postDoor","officeAction")
         returnAddress.sync(game)
         instructions=Postmark(scene)
-        hit(instructions.sign,"mailbox",V(.43,.048,.012))
+        sign(instructions.sign,"visitOffice","mailbox","collection")
         instructions.sync(game)
         if(debug)Log.i("AntlerPost","Built "+actors.size+" actors from "+mesh.size+" meshes with "+hits.size+" targets")
     }
@@ -146,6 +161,25 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
     }
     fun tap(e:Entity?)=key(e)?.let {
         if(debug)Log.i("AntlerPost","Tap "+it)
+        if(it=="visitOffice"){
+            if(game.atRest && !game.ride.moving){game.stopFinding();faceOffice(true)}
+            else if(game.mail.active){desk.request();openDesk()}
+            return@let
+        }
+        if(it=="officeAction"){
+            val studio=game.mail.studio
+            when{
+                game.mail.active->game.mail.command(SnowMail.LEAVE)
+                game.mail.selected>=0 && (!studio.invited||studio.printed)->{
+                    val i=game.mail.selected
+                    val lit=game.lit[i]
+                    if(game.mail.useAddress(i)&&!lit)faceOffice(false)
+                }
+                studio.picture>0 && (!studio.invited||studio.printed)->{desk.request(2);openDesk()}
+                else->game.tap("camera")
+            }
+            return@let
+        }
         if(it=="postDoor"){
             if(turned||game.mail.active){
                 game.mail.command(SnowMail.LEAVE)
@@ -153,12 +187,12 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
             }else game.tap("postWing")
             return@let
         }
-        if(it=="mailbox" && game.held.isEmpty()){
+        if((it=="mailbox"||it=="collection") && game.held.isEmpty()){
+            desk.request(if(it=="collection")1 else 0)
             if(debug)Log.i("AntlerPost","Desk open")
             openDesk()
         } else if(it=="pawStar"){
-            if(game.seeking in Town.HARE..Town.BIRD&&game.atRest)
-                hands.tap(listOf("hare","fox","fawn","cubby","robin")[game.seeking-Town.HARE])
+            if(game.lookingFor>=0&&game.atRest)hands.tap(Town.animalKeys[game.lookingFor])
         } else hands.tap(it)
     }
     fun drag(e:Entity?)=key(e)?.let {hands.drag(it)}
@@ -203,14 +237,14 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         hands.sample(fingers(h.left),fingers(h.right),dt)
         game.update(if(game.inConcert)music.animationStep(game.songTime,dt) else dt)
         desk.sync(game,dt)?.let {
-            if(it==Dispatch.visit())faceOffice(true)
+            if(it==Dispatch.visit()){game.stopFinding();faceOffice(true)}else if(turned)faceOffice(false)
             if(debug)Log.i("AntlerPost","Desk delivered $it")
         }
-        if(saved!=game.stamps || buddies!=game.pals || checkpoint!=game.bookmark || song!=game.mail.saved){
+        if(saved!=game.stamps || buddies!=game.pals || checkpoint!=game.bookmark || song!=game.mail.saved || journal!=game.mail.studio.journal){
             saved=game.stamps;buddies=game.pals;checkpoint=game.bookmark
-            song=game.mail.saved
+            song=game.mail.saved;journal=game.mail.studio.journal
             album.edit().putInt("stamps",saved).putInt("friends",buddies)
-                .putString("lastConcert",checkpoint).putString("song",song).apply()
+                .putString("lastConcert",checkpoint).putString("song",song).putInt("photoJournal",journal).apply()
             if(debug)Log.i("AntlerPost","Album bits="+saved+" buddies="+buddies+" checkpoint="+checkpoint)
         }
         if(carriage!=game.ride.origin){

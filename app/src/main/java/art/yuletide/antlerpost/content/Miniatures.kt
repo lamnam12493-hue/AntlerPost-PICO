@@ -163,14 +163,14 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
     private var current=""
     private val names=addresses
     private val instruments=voices
-    private val extra=listOf("松树","大钟","雪地","冰面","刺猬号邮车","星空","屋檐","邮差的帽檐","桥上的雪兔","追毛线的小狐狸","林间的驯鹿","提灯的小白熊","知更鸟")
-    private val stories=listOf("松树抖落了金铃铛","咕咕鸟出来报时啦","雪人戴上了礼物帽","礼盒跳起了冰上舞","刺猬号冒出爱心蒸汽","星星划过了小镇","屋檐上的雪滑下来啦","邮差飞帽敬了个礼","雪兔蹦出了一串爱心","小狐狸追着毛线转了个圈","驯鹿跳起来摇响颈铃","白熊举起灯笼鞠了个躬","知更鸟在空中唱和")
+    private val extra=listOf("松树","大钟","雪地","冰上的小企鹅","刺猬号邮车","星空","屋檐","邮差的帽檐","桥上的雪兔","追毛线的小狐狸","林间的驯鹿","提灯的小白熊","知更鸟")
+    private val stories=listOf("松树抖落了金铃铛","咕咕鸟出来报时啦","雪人戴上了礼物帽","小企鹅接住礼盒转了一圈","刺猬号冒出爱心蒸汽","星星划过了小镇","屋檐上的雪滑下来啦","邮差答应了！去邮局拍合影","雪兔蹦出了一串爱心","小狐狸追着毛线转了个圈","驯鹿跳起来摇响颈铃","白熊举起灯笼鞠了个躬","知更鸟在空中唱和")
     private fun hint(p:Post):String {
         if(back||p.mail.active)return p.mail.caption(back)
         val n=p.order.size
         if(p.newPal>=0 && p.sincePal<2.7 && !p.inConcert && p.phase in listOf(Phase.READY,Phase.LAND,Phase.TREE))
-            return if(p.bestFriends)"雪镇好朋友  ·  去收藏看合影" else "新朋友  "+p.palCount+"/5  ·  合奏时一起跳舞"
-        if(p.seeking>=Town.HARE && p.atRest)return "点金星，或瞄准小动物送礼"
+            return if(p.bestFriends)"雪镇好朋友  ·  去收藏看合影" else "新朋友  "+p.palCount+"/6  ·  合奏时一起跳舞"
+        if(p.lookingFor>=0 && p.atRest)return "点金星，或瞄准小动物送礼"
         if(p.signature.age<1.737&&!p.inConcert && (p.phase==Phase.READY || p.phase==Phase.TREE || p.phase==Phase.GIFT)){
             val count=p.signature.size
             if(count==4)return if(p.phase==Phase.TREE)"四声已记下，点树听回声" else "四声已记下，曲尾听回声"
@@ -206,11 +206,12 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
                 p.inConcert&&p.songTime>=Town.cueAt(7) -> "终曲  ·  "+p.finale.title
                 p.inConcert&&p.songTime>=Town.cueAt(4) -> p.finale.title+"  ·  "+instruments[p.singer]
                 p.inConcert||p.lastNote<1.53 -> names[p.singer]+"  ·  "+instruments[p.singer]
-                (p.songTime.toInt()-13)%13 < 6 -> "邮票 "+p.stampCount+"/3  ·  点回信柜继续送礼"
+                (p.songTime.toInt()-13)%13 < 6 -> "邮票 "+p.stampCount+"/3  ·  点这里继续送礼"
                 (p.songTime.toInt()-13)%13 < 10 -> "点树重听，碰鼻子从头再来"
-                else -> p.mail.nextSender+"来信了，去身后邮局听听"
+                else -> p.mail.nextSender+"来信了，点「去邮局」听听"
             }
             else->when{
+                p.lastHit==Town.MAIL && p.mail.studio.printed && (p.phase==Phase.LAND||p.age<1.48)->"邮差把合影贴在了邮包里"
                 p.lastHit>=8 && (p.phase==Phase.LAND||p.age<1.48)->stories[Town.extra(p.lastHit)]
                 p.singer>=0&&p.lastNote<1.79->names[p.singer]+"  ·  "+instruments[p.singer]
                 p.starGuide.kind>=0 -> p.starGuide.hint()
@@ -221,7 +222,7 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
                 n>0&&p.age in 1.12..5.2 &&p.lastHit<8 -> "拨四下鹿角，曲尾听回声"
                 n>0&&p.age in 5.2..8.9 -> if(!p.bestFriends)"点小动物送礼，也能交朋友" else "拨四下鹿角，让小镇记住节奏"
                 n==0||p.age>9 -> when((p.age/4.6).toInt()%5) {
-                    0 ->if(n==0&&p.canResume)"回信柜可以接着上次送" else if(n==0)"点一扇窗，选谁先唱" else "点红礼盒，帮小鹿送礼"
+                    0 ->if(n==0&&p.canResume)"点这里接着上次送" else if(n==0)"点一扇窗，选谁先唱" else "点红礼盒，帮小鹿送礼"
                     1 ->"下拉红礼盒，松手投向窗户"
 
                     2 -> if(n==0)"第一份选领奏，最后一份换结尾" else "向外拉铃，换个位置"
@@ -232,7 +233,7 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
             }
         }
     }
-    private fun texture(label:String,action:String):TextureResource {
+    private fun texture(label:String,action:String,other:String):TextureResource {
         val b=Bitmap.createBitmap(864,96,Bitmap.Config.ARGB_8888)
         val c=Canvas(b)
         val ink=Paint(Paint.ANTI_ALIAS_FLAG)
@@ -246,12 +247,29 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
         ink.textAlign=Paint.Align.CENTER;ink.typeface=Typeface.DEFAULT_BOLD
         if(!welcome){
             c.drawRoundRect(20f,16f,190f,80f,30f,30f,ink)
+            c.drawRoundRect(674f,16f,844f,80f,30f,30f,ink)
             ink.color=0xff103149.toInt();ink.textSize=38f
             c.drawText(action,105f,47.5f-(ink.ascent()+ink.descent())*.5f,ink)
+            c.drawText(other,759f,47.5f-(ink.ascent()+ink.descent())*.5f,ink)
         }
         ink.textSize=44f;ink.color=0xfffff3ce.toInt()
-        if(ink.measureText(label)>622f)ink.textSize*=622f/ink.measureText(label)
-        c.drawText(label,if(welcome)432f else 516f,47.5f-(ink.ascent()+ink.descent())*.5f,ink)
+        val maxWidth=if(welcome)755f else 456f
+        val w=ink.measureText(label)
+        if(w>maxWidth*1.26f&&!welcome){
+            val cut=when{
+                label.length<2->1
+                else->(label.length+1)/2
+            }
+            val a=label.take(cut);val z=label.drop(cut)
+            ink.textSize=30f
+            val width=maxOf(ink.measureText(a),ink.measureText(z))
+            if(width>maxWidth)ink.textSize*=maxWidth/width
+            val y=47.5f-(ink.ascent()+ink.descent())*.5f
+            c.drawText(a,432f,y-17f,ink);c.drawText(z,432f,y+17f,ink)
+        }else{
+            if(w>maxWidth)ink.textSize*=maxWidth/w
+            c.drawText(label,432f,47.5f-(ink.ascent()+ink.descent())*.5f,ink)
+        }
         return TextureResource.create(b).apply { toGlobal() }
     }
     fun opening(){
@@ -267,14 +285,21 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
             back && (turned || p.mail.active)->"回雪镇"
             back -> "拆来信"
             p.mail.active -> "音乐信"
-            else -> "回信柜"
+            else -> "去邮局"
         }
-        show(hint(p),action)
+        val other=when{
+            !back->"收藏"
+            p.mail.active->"回信桌"
+            p.mail.selected>=0 && (!p.mail.studio.invited||p.mail.studio.printed)->if(p.lit[p.mail.selected])"重听" else "送这家"
+            p.mail.studio.picture>0 && (!p.mail.studio.invited||p.mail.studio.printed)->"看合影"
+            else->"拍照"
+        }
+        show(hint(p),action,other)
     }
-    private fun show(text:String,action:String=""){
-        val key=action+text
+    private fun show(text:String,action:String="",other:String=""){
+        val key=action+other+text
         if(key==current)return
-        val texture=labels.remove(key)?:texture(text,action)
+        val texture=labels.remove(key)?:texture(text,action,other)
         labels[key]=texture
         paper.setBaseColorTexture(texture)
         current=key
