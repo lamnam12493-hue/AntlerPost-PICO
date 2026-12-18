@@ -155,16 +155,17 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
         pose().scaleVector=Vector3(.634f,.634f,.634f)
         pose().quaternion=spin(x=-.601).pico()
         if(back){
-            pose().position=(V(.0,-.182,.488)*Town.WORLD).pico()
-            pose().quaternion=spin(-.293,PI).pico()
-            pose().scaleVector=Vector3(2.553f,2.553f,2.553f)
+            // Below the hooks and packages, above the two brass pulls.
+            pose().position=(V(.0,-.307,.436)*Town.WORLD).pico()
+            pose().quaternion=spin(-.587,PI).pico()
+            pose().scaleVector=Vector3(2.314f,2.314f,2.314f)
         }
     }
     private var current=""
     private val names=addresses
     private val instruments=voices
     private val extra=listOf("松树","大钟","雪地","冰上的小企鹅","刺猬号邮车","星空","屋檐","邮差的帽檐","桥上的雪兔","追毛线的小狐狸","林间的驯鹿","提灯的小白熊","知更鸟")
-    private val stories=listOf("松树抖落了金铃铛","咕咕鸟出来报时啦","雪人戴上了礼物帽","小企鹅接住礼盒转了一圈","刺猬号冒出爱心蒸汽","星星划过了小镇","屋檐上的雪滑下来啦","邮差答应了！去邮局拍合影","雪兔蹦出了一串爱心","小狐狸追着毛线转了个圈","驯鹿跳起来摇响颈铃","白熊举起灯笼鞠了个躬","知更鸟在空中唱和")
+    private val stories=listOf("松树抖落了金铃铛","咕咕鸟出来报时啦","雪人戴上了礼物帽","小企鹅用冰刀画了一颗心","刺猬号冒出爱心蒸汽","星星划过了小镇","屋檐上的雪滑下来啦","邮差答应了！去邮局拍合影","雪兔蹦出了一串爱心","小狐狸追着毛线转了个圈","驯鹿跳起来摇响颈铃","白熊举起灯笼鞠了个躬","知更鸟在空中唱和")
     private fun hint(p:Post):String {
         if(back||p.mail.active)return p.mail.caption(back)
         val n=p.order.size

@@ -53,12 +53,14 @@ internal class Desk {
     var mailStep by mutableStateOf(SnowMail.Step.QUIET); private set
     var sender by mutableIntStateOf(0); private set
     var song by mutableStateOf(false); private set
+    var echoAgain by mutableStateOf(false); private set
+    var charms by mutableStateOf(0); private set
     var caption by mutableStateOf(""); private set
     var docked by mutableStateOf(false); private set
     private var pending:Dispatch?=null
     private var due=0.0
     fun detach(){
-        guide=-1;checkpoint="";mailStep=SnowMail.Step.QUIET;sender=0;song=false;caption="";docked=false
+        guide=-1;checkpoint="";mailStep=SnowMail.Step.QUIET;sender=0;song=false;echoAgain=false;charms=0;caption="";docked=false
         pending=null; finished=false; picture=0; invited=false; destination=0; pals=0; recover=false; notes=0; hint=-1; stamps=0; route=emptyList(); ready=false; repeat=false; duet=false
     }
     fun send(message:Dispatch,nav:SpatialNavigator) {
@@ -89,6 +91,8 @@ internal class Desk {
         mailStep=p.mail.step
         sender=if(p.mail.active)p.mail.voice else p.mail.nextAnimal
         song=p.mail.previous!=null
+        echoAgain=p.mail.step==SnowMail.Step.SENT && !p.mail.replaying && !p.mail.garland.precise
+        charms=p.mail.garland.count
         caption=if(p.mail.active)p.mail.caption(false) else ""
         docked= !p.ride.moving
         ready=p.atRest && pending==null
@@ -152,13 +156,13 @@ private enum class Page { RESULT, FRIENDS, HOME, CARD, STORY, POST }
     val sent=d.mailStep==SnowMail.Step.SENT
     fun mail(key:Int)=d.send(Dispatch.mail(key),nav)
     Card(if(active)"给"+who+"的回信" else who+"来信了",
-        if(active)d.caption else "听几声铃，回一小段自己的旋律",if(active)null else back) {
+        if(active)d.caption else if(d.charms==6)"六件都来啦！碰邮局的红袜子。" else "照着左右敲，收一件挂饰　"+d.charms+" / 6",if(active)null else back) {
         Picture(friends[d.sender],who,130,122)
         if(active){
             Label(if(sent)"下次合奏，留意开头的几声铃。" else "收起这张卡，敲左右铃就能回信。",18,text,true)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
                 Key("回雪镇"){mail(SnowMail.LEAVE)}
-                Key("再听一遍",d.mailStep!=SnowMail.Step.DUET){mail(SnowMail.REPEAT)}
+                Key(if(d.echoAgain)"再敲一次" else "再听一遍",d.mailStep!=SnowMail.Step.DUET){mail(if(d.echoAgain)SnowMail.RETRY else SnowMail.REPEAT)}
                 if(sent)Key("拆下一封",true,true){mail(SnowMail.START)}
             }
         } else {

@@ -39,7 +39,7 @@ internal class DeskTricks(private val p:Post, private val m:SnowMail){
             val dt=if(i==studio.lastBox)t-studio.packageAt else 100.0
             val open=pulse(dt,.85)
             boxes[i].pose(SnowMail.boxes[i]+V(.0,.033*open,-.064*open),
-                spin(.251*open,.203*open,.225*open*sin(9*dt)))
+                spin(.251*open,.203*open+.083*cos(i*3.826),.225*open*sin(9*dt)+.029*sin(i*2.35+.873)))
             if(amount<=.001){objects[i].shown=false;continue}
             // Each miniature acts out a different part of the same surprise.
             val a=age*5

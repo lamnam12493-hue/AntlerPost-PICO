@@ -7,6 +7,7 @@ internal class PostOfficeArt(private val post:Post,private val mail:SnowMail) {
     private fun toy(name:String,shape:String,parent:String="")=
         post.item("ledger$name",shape,if(parent.isEmpty())"" else "ledger$parent")
     private val hands=DeskTricks(post,mail)
+    private val garland=GarlandArt(post,mail)
     private val reverse=spin(y=PI)
     private val stars=List(2){toy("Flap$it",if(it==0)"glintMint" else "glintAmber")}
     private val glow=List(2){toy("Wake$it",if(it==0)"auraOrb3" else "auraOrb0")}
@@ -52,10 +53,10 @@ internal class PostOfficeArt(private val post:Post,private val mail:SnowMail) {
             if(!on && fly>1.32) {
                 melody[i].shown=false;trails[i*2].shown=false;trails[i*2+1].shown=false;continue
             }
-            val end=V((i%4-1.5)*.064,.239,.485)
+            val end=V((i%4-1.5)*.064,if(mail.garland.awarded).19 else .239,.485)
             val side=if(i%4<2)1.0 else -1.0
             fun climb(f:Double)=SnowMail.shelf(i).mix(end,smooth(f))+
-                V(.073*side*sin(PI*f),.083*sin(PI*f),-.136*sin(PI*f)-.036)
+                V(.073*side*sin(PI*f),(if(mail.garland.awarded).038 else .083)*sin(PI*f),-.136*sin(PI*f)-.036)
             melody[i].pose(climb(fly),reverse*spin(z=.53*sin(6.28*fly)),1.23*pulse(fly,1.2),on)
             for(j in 0..1){
                 val f=fly-.069*(j+1)
@@ -104,7 +105,7 @@ internal class PostOfficeArt(private val post:Post,private val mail:SnowMail) {
         painted=true
         val right=mail.front
         val d=if(right)2.77 else 1.0
-        val centre=if(right)post.ride.origin+V(.278,.283,-1.37) else V(-.112,.294,.489)
+        val centre=if(right)V(.278,.283,-1.37) else V(-.112,.294,.489)
         val face=if(right)identity else reverse
         val r=(.073+.0031*sin(4.11*t)+.012*pulse(t-mail.last,.34))*d
         val twirl=spin(.134*sin(1.48*t),.19*cos(1.07*t),.053*sin(1.88*t))
@@ -136,5 +137,5 @@ internal class PostOfficeArt(private val post:Post,private val mail:SnowMail) {
             fireworks[i].pose(pos,face*spin(z=t+a),.482*d*reveal*sin(PI*u))
         }
     }
-    fun paint(){hands.paint();behind();props();constellation()}
+    fun paint(){hands.paint();behind();props();constellation();garland.paint()}
 }

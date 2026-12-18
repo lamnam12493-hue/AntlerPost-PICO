@@ -51,6 +51,9 @@ internal class SnowMail(private val p:Post){
     val sender get()=WinterPost.animals[voice]
     val nextAnimal get()=turn%WinterPost.animals.size
     val nextSender get()=WinterPost.animals[nextAnimal]
+    val garland=Garland(p,this)
+    private val spacing=DoubleArray(4)
+    private var revisit=false
     private var question=""
     val prompt get()=if(foreign)"有人把一小段旋律寄给了你。" else question
     val response get()=if(replaying)"雪镇还记得，你上次唱给它的歌。" else WinterPost.answer(voice,matched)
@@ -60,7 +63,7 @@ internal class SnowMail(private val p:Post){
     private var score=call
     private val pressed=DoubleArray(8){-1000.0}
     private val accents=DoubleArray(2){-1000.0}
-    private val eggs=DoubleArray(5){-1000.0}
+    private val eggs=DoubleArray(6){-1000.0}
     var recentKey=-1;private set
     var last=-1000.0;private set
     var note="";private set
@@ -146,6 +149,7 @@ internal class SnowMail(private val p:Post){
         previous=song;turn=n;saved="$turn:"+song.code
     }
     fun clear(){
+        garland.quiet();revisit=false
         hush();called=-1000.0
         step=Step.QUIET;note="";notes="";musicBox="";recentKey=-1;last=-1000.0
         accents.fill(-1000.0);pressed.fill(-1000.0);eggs.fill(-1000.0)
@@ -154,10 +158,12 @@ internal class SnowMail(private val p:Post){
     }
     private fun canOpen()=p.atRest&& !p.ride.moving
     private fun phase(value:Step){step=value;changedAt=p.time;cursor=0}
-    private fun start(song:BellSong,guest:Boolean=false):Boolean{
+    private fun start(song:BellSong,guest:Boolean=false,practice:Boolean=false):Boolean{
         if(studio.waiting || !active && !canOpen())return false
         p.stopFinding();hush();studio.clear();topic=-1
-        if(step==Step.QUIET||step==Step.SENT)question=WinterPost.question(turn)
+        garland.quiet();spacing.fill(.0)
+        if(!practice)question=WinterPost.question(turn)
+        revisit=practice
         call=song;foreign=guest;replaying=false;matched=false
         note="";answer="";gaps="";musicBox="";lastAnswer=-10.0
         last=-1000.0;partyAt=-1000.0
@@ -183,15 +189,15 @@ internal class SnowMail(private val p:Post){
         return when(key){
             START->if(active && step!=Step.SENT)false else start(BellSong.invitation(turn,previous))
             REPEAT->when(step){
-                Step.CALL,Step.YOURS->start(call,foreign)
-                Step.SENT->{duet(score);true}
+                Step.CALL,Step.YOURS->start(call,foreign,revisit)
+                Step.SENT->{garland.resetMoment();duet(score);true}
                 else->false
             }
             LEAVE->{
                 if(!active){clear();return true}
                 p.sound("stop",Z,1.0,1.0)
                 p.sound("pluck",Post.home,.31,.92)
-                phase(Step.QUIET);note="";topic=-1;recentKey=-1;last=-1000.0
+                garland.quiet();phase(Step.QUIET);note="";topic=-1;recentKey=-1;last=-1000.0
                 pressed.fill(-1000.0);accents.fill(-1000.0)
                 true
             }
@@ -201,7 +207,7 @@ internal class SnowMail(private val p:Post){
                 clear();p.stopFinding();musicBox="";call=old;answer=old.tune;foreign=false
                 openedAt=p.time;replaying=true;matched=false;duet(old);true
             }
-            RETRY->if(step==Step.SENT)start(call,foreign) else false
+            RETRY->if(step==Step.SENT && !replaying)start(call,foreign,true) else false
             5,6->if(step==Step.YOURS){side(key-5);true}else false
             else->false
         }
@@ -228,14 +234,23 @@ internal class SnowMail(private val p:Post){
     }
     private fun write(key:Int){
         if(step!=Step.YOURS || p.time-lastAnswer<.092)return
-        if(answer.isNotEmpty())gaps+=BellSong.beat(p.time-lastAnswer)
+        if(answer.isNotEmpty()){
+            spacing[answer.length-1]=p.time-lastAnswer
+            gaps+=BellSong.beat(p.time-lastAnswer)
+        }
         lastAnswer=p.time;answer+=('0'+key)
         ring(key,.77)
         if(answer.length==call.tune.length){
             val song=BellSong(voice,answer,gaps)
             matched=call.sides==song.sides
             previous=song
-            turn=if(turn>=999999)6 else turn+1
+            garland.receive(spacing)
+            // Revisiting a different sender keeps the next unplayed letter.
+            // Opening the next one directly at its hook counts just once.
+            if(!revisit || !foreign && turn<6 && voice==nextAnimal){
+                turn=if(turn>=999999)6 else turn+1
+            }
+            if(turn==0)turn=6
             saved="$turn:"+song.code
             duet(song)
         }
@@ -270,6 +285,28 @@ internal class SnowMail(private val p:Post){
     /** Handle only cabinet actions while browsing. During a letter, monopolise
      * the musical inputs so that no route can advance underneath an answer. */
     fun input(key:String):Boolean{
+        if(key=="stocking"||key.startsWith("rhyme")){
+            if(active||!canOpen()||studio.waiting)return true
+            val i=key.drop(5).toIntOrNull()
+            if(key=="stocking"){
+                if(garland.performing||sinceProp(5)<.46)return true
+                eggs[5]=p.time
+                hush();studio.clear();musicBox="";partyAt=-1000.0;front=false
+                if(garland.count==6){
+                    partyAt=p.time;garland.carillon()
+                    say(14,"六件挂饰一齐响了，抬头看！")
+                }else{
+                    val next=(0..5).first{!garland.has(it)}
+                    p.sound("flutter",Garland.sock*Town.WORLD,.447,1.272)
+                    p.sound("glass",Garland.hook[next]*Town.WORLD,.361,1.26)
+                    say(14,if(garland.count==0)"敲对左右，朋友会送你一件挂饰。" else WinterPost.animals[next]+"在等你。点桌沿下发亮的小星星。")
+                }
+            }else if(i!=null && i in 0..5){
+                front=false
+                if(start(BellSong.invitation(i,null),false,true))question=WinterPost.question(i)
+            }
+            return true
+        }
         val k=if(key.startsWith("replyNote"))key.drop(9).toIntOrNull()?:-1 else -1
         val box=if(key.startsWith("giftBox"))key.drop(7).toIntOrNull()?:-1 else -1
         val lamp=when(key){"porch0"->0;"porch1"->1;"brass"->2;else->-1}
@@ -290,7 +327,7 @@ internal class SnowMail(private val p:Post){
                 box in 0..7->write(box)
                 key=="nose"||key=="tree"||key=="parcel"||key=="reply"->command(LEAVE)
                 key=="postWing"||key=="paperStack"->command(if(step==Step.SENT)START else REPEAT)
-                key=="quill"->command(REPEAT)
+                key=="quill"->command(if(step==Step.SENT&&!replaying)RETRY else REPEAT)
                 key=="warmCup"||key=="postScale"->prop(if(key=="warmCup")0 else 1)
                 key=="toTown"->command(LEAVE)
                 k in 0..7->write(k)
@@ -330,6 +367,7 @@ internal class SnowMail(private val p:Post){
         if(p.inConcert)return "听，雪镇在唱歌"
         if(back && !active){
             if(studio.posing)return studio.cue
+            if(garland.performing)return "六件挂饰，六位朋友的屋顶音乐会"
             if(p.time-noticedAt<4.2 && note.isNotEmpty())return note
             if(selected>=0 && !studio.invited)return "读过 "+studio.opened.countOneBits()+" / 8　碰檐灯请鸟儿带路"
             if(p.time-partyAt<5.8)return "嘘，屋顶上开舞会了！"
@@ -338,8 +376,12 @@ internal class SnowMail(private val p:Post){
             return when((p.time/5.5).toInt()%4){
                 0->"打开八个信格，请邮差也来合影"
                 1->"碰屋檐的灯，请知更鸟带路"
-                2->"点羽毛笔，听刚才的几声"
-                else->"双击收到的信，重听小节"
+                2->when(garland.count){
+                    6->"碰红袜子，听屋顶音乐会"
+                    0->"敲对左右，朋友会送你小礼物"
+                    else->"挂好 "+garland.count+" / 6　点空星星，听下一封"
+                }
+                else->if(garland.count==0)"点羽毛笔，听刚才的几声" else "双击收到的信，重听小节"
             }
         }
         return when(step){
@@ -353,11 +395,20 @@ internal class SnowMail(private val p:Post){
                     else->(if(back)"点两边的信封 " else "敲左右铃回信 ")+answer.length+" / "+call.tune.length
                 }
             }
-            Step.DUET->"听，"+sender+"在回你的歌"
-            Step.SENT->if(age<3.2)response else if(back)"信徽拆下一封，点这里回去" else "点音乐信拆下一封，碰鼻子退出"
+            Step.DUET->if(garland.awarded)garland.result else "听，"+sender+"在回你的歌"
+            Step.SENT->when{
+                garland.awarded&&age<2.55->garland.result+"　"+garland.count+" / 6"
+                garland.awarded&&garland.count==6&&age<5.72->"回信桌，碰红袜子听音乐会"
+                garland.awarded&&age<5.72->if(garland.precise)response else "跟着停顿敲，挂饰会亮星"
+                age<3.2->response
+                back&&!replaying&&!garland.precise->"点羽毛笔再敲，点信徽换一封"
+                back->"点信徽拆下一封"
+                else->"点音乐信拆下一封，碰鼻子退出"
+            }
         }
     }
     fun onConcert(){
+        garland.quiet()
         musicBox="";note="";partyAt=-1000.0;hush();studio.clear();repriseIndex=if(previous!=null)0 else -1
         repriseScale=previous?.pickupScale()?:1.0
         lifted.fill(-1000.0)
@@ -379,6 +430,7 @@ internal class SnowMail(private val p:Post){
     }
     fun tick(){
         val now=p.time
+        garland.tick()
         if(p.inConcert){carry();return}
         if(step==Step.QUIET){
             studio.tick()

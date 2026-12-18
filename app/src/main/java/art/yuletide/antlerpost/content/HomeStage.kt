@@ -43,9 +43,10 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
     private var buddies=album.getInt("friends",0)
     private var journal=album.getInt("photoJournal",0)
     private var checkpoint=album.getString("lastConcert","").orEmpty()
+    private var trinkets=album.getInt("garland",0)
     private var song=album.getString("song","").orEmpty()
     private val game=Post(music::cue).apply {
-        restoreStamps(saved);restoreBook(buddies,checkpoint);mail.restore(song);mail.studio.restore(journal)
+        restoreStamps(saved);restoreBook(buddies,checkpoint);mail.restore(song);mail.studio.restore(journal);mail.garland.restore(trinkets)
     }
     private val hands=DeliveryHands(game)
     private val lights=HouseLights()
@@ -119,6 +120,8 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         for(i in 0..7)place("replyNote$i",SnowMail.shelf(i),V(.129,.097,.042))
         place("postWing",SnowMail.emblem,V(.114,.105,.049))
         for(i in 0..1)place("porch$i",SnowMail.lamps[i],V(.062,.085,.066))
+        place("stocking",Garland.sock,V(.063,.083,.043))
+        for(i in 0..5)place("rhyme$i",Garland.hook[i],V(.071,.059,.041))
         place("brass",SnowMail.lamps[2],V(.153,.086,.046))
         place("paperStack",SnowMail.paper,V(.095,.042,.054))
         place("quill",SnowMail.pen,V(.086,.057,.052))
@@ -240,11 +243,11 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
             if(it==Dispatch.visit()){game.stopFinding();faceOffice(true)}else if(turned)faceOffice(false)
             if(debug)Log.i("AntlerPost","Desk delivered $it")
         }
-        if(saved!=game.stamps || buddies!=game.pals || checkpoint!=game.bookmark || song!=game.mail.saved || journal!=game.mail.studio.journal){
+        if(saved!=game.stamps || buddies!=game.pals || checkpoint!=game.bookmark || song!=game.mail.saved || journal!=game.mail.studio.journal || trinkets!=game.mail.garland.memory){
             saved=game.stamps;buddies=game.pals;checkpoint=game.bookmark
-            song=game.mail.saved;journal=game.mail.studio.journal
+            song=game.mail.saved;journal=game.mail.studio.journal;trinkets=game.mail.garland.memory
             album.edit().putInt("stamps",saved).putInt("friends",buddies)
-                .putString("lastConcert",checkpoint).putString("song",song).putInt("photoJournal",journal).apply()
+                .putString("lastConcert",checkpoint).putString("song",song).putInt("photoJournal",journal).putInt("garland",trinkets).apply()
             if(debug)Log.i("AntlerPost","Album bits="+saved+" buddies="+buddies+" checkpoint="+checkpoint)
         }
         if(carriage!=game.ride.origin){

@@ -26,6 +26,10 @@ internal class GuestBand(private val post:Post) {
     private val lamp=piece("Lamp","cubLamp","Body3")
     private val boots=List(2){piece("Boot$it","cubBoot","Body3")}
     private val wings=List(2){piece("Wing$it","robinWing","Body4")}
+    private val skatingScarf=piece("Stream","skaterTail","Body5")
+    private val shoesOnIce=piece("Edge","skaterBlade","Body5")
+    private val glowLamp=piece("Warm","auraOrb0","Lamp")
+    private val accents=List(2){piece("Cue$it",if(it==0)"glintMint" else "glintAmber")}
     private val scales=doubleArrayOf(1.04,1.13,.64,.83,1.93,1.17)
     private val lift=doubleArrayOf(.0,.0,.115,.0,.042,.0)
     private val postie=piece("Host","postie")
@@ -41,29 +45,31 @@ internal class GuestBand(private val post:Post) {
         for(n in parts)n.shown=false
         active=false
     }
-    private fun pose(i:Int,beat:Double,h:Double,t:Double) {
+    private fun pose(i:Int,beat:Double,h:Double,t:Double,left:Double=.0,right:Double=.0) {
+        val emphasis=max(left,right)
+        val towards=right-left
         val swing=sin(PI*beat)
         when(i){
             0->{
-                bunny.pose(V(.0,.092,.01),spin(.098+.186*h,.196*swing,.087*swing))
+                bunny.pose(V(.0,.092,.01),spin(.098+.186*h-.151*emphasis,.166*swing+.314*towards,.087*swing-.159*towards))
                 for(j in 0..1){
                     val d=j*2.0-1
-                    val answer=if(post.mail.previous?.voice==0)post.mail.lift(j) else .0
-                    ears[j].pose(V(d*.018,.029,-.006),spin(-.28-.27*h+.43*answer,.0,-d*(.32+.244*h+.31*answer)))
+                    val answer=max(if(j==0)left else right,if(post.mail.previous?.voice==0)post.mail.lift(j) else .0)
+                    ears[j].pose(V(d*.018,.029,-.006),spin(-.28-.27*h+.43*answer,.0,-d*(.32+.244*h+.539*answer)))
                 }
             }
             1->{
-                fox.pose(V(.0,.093,.027),spin(.061-.268*h,.22*swing,.155*swing))
-                tail.pose(V(.0,.046,-.049),spin(.093-.485*h,.911+.331*cos(t*7),-.163*swing))
+                fox.pose(V(.0,.093,.027),spin(.061-.268*h,.22*swing+.32*towards,.155*swing-.207*towards))
+                tail.pose(V(.0,.046,-.049),spin(.093-.485*h,.898+.331*cos(t*7)+.622*towards,-.163*swing))
                 for(j in 0..3){
                     val side=if(j%2==0)-1.0 else 1.0
                     val front=if(j<2)1.0 else -1.0
-                    paws[j].pose(V(.019*side,.0326,.026*front-.01),spin(.657*swing*side*front-.416*h,.055*side,.131*side))
+                    paws[j].pose(V(.019*side,.0326,.026*front-.01),spin(.657*swing*side*front-.416*h-(if(j==0)right else if(j==1)left else .0),.055*side,.131*side))
                 }
             }
             2->{
-                stag.pose(V(.078,.087-.017*h,.009),spin(.188+.256*h,1.14+.145*swing,.129*swing))
-                bell.pose(V(.079,.036,.034),spin(z=.466*swing))
+                stag.pose(V(.078,.087-.017*h,.009),spin(.188+.256*h-.355*emphasis,1.14+.145*swing+.174*towards,.129*swing))
+                bell.pose(V(.079,.036,.034),spin(z=.466*swing+.855*towards))
                 for(j in 0..3){
                     val side=if(j%2==0)-1.0 else 1.0
                     val front=if(j<2)1.0 else -1.0
@@ -72,13 +78,18 @@ internal class GuestBand(private val post:Post) {
                 }
             }
             3->{
-                bear.pose(V(.0,.154,.0),spin(-.039+.232*h,-.154*swing,.138*swing))
-                lamp.pose(V(.057,.057+.035*h,.039),spin(.089,.0,.62*h+.167*swing))
+                bear.pose(V(.0,.154,.0),spin(-.039+.232*h-.206*emphasis,-.154*swing+.237*towards,.138*swing-.117*towards))
+                lamp.pose(V(.057,.057+.035*h+.031*emphasis,.039),spin(.089,.0,.62*h+.167*swing+.223*towards))
+                glowLamp.pose(V(.0,-.043,.0),identity,2.533+6.652*emphasis)
                 for(j in 0..1)boots[j].pose(V(.024*(2*j-1),.038,.001),spin(swing*(j-.5),.0,.049))
             }
             4->for(j in 0..1){
                 val d=2.0*j-1
-                wings[j].pose(V(.016*d,.008,-.01),spin(y=if(d>0).0 else PI,z=.826*sin(t*18.5)+.285))
+                wings[j].pose(V(.016*d,.008,-.01),spin(y=if(d>0).0 else PI,z=.682*sin(t*18.5)+.236+ .719*(if(j==0)left else right)))
+            }
+            5->{
+                skatingScarf.pose(V(-.048,.056,-.014),spin(.183,.0,.153*swing-.456*emphasis),.774)
+                shoesOnIce.pose(V(.0,.001,.0),spin(y=.146*swing))
             }
         }
     }
@@ -94,26 +105,44 @@ internal class GuestBand(private val post:Post) {
             val a=pop(u/.55)*(if(party)1-smooth((elapsed-5.4+.07*i)/.55) else 1.0)
             if(a<=.0)continue
             val phase=u*2.35+.167*i
-            val hit=pulse(t-m.last,.385)
-            val joy=if(party) .9 else if(m.step==SnowMail.Step.DUET) .8 else .245
+            // Direction travels from the struck envelope to that side of
+            // the animal. In the encore only the featured friend answers.
+            val own=if(party)m.garland.pulseAt(i) else .0
+            val left=if(party)own*(if(i%2==0)1.0 else .0) else pulse(m.sideAge(0),.298)
+            val right=if(party)own*(if(i%2==1)1.0 else .0) else pulse(m.sideAge(1),.298)
+            val hit=if(party)own else pulse(t-m.last,.385)
+            val joy=if(party) .48 else if(m.step==SnowMail.Step.DUET) .61 else .143
             val liftOnBeat=max(hit,max(.0,sin(PI*phase)).pow(2.0)*joy)
             val x=if(party)(2.5-i)*.099 else if(m.heart>0.0).112*m.heart else .0
             val h=if(party).266-abs(x)*.219 else .224-.17*abs(x)
-            val d=if(front)1.36 else if(party).489 else .711
+            val d=if(front)1.29 else if(party).463 else when(i){0,1,5->.646;2,4->.596;else->.616}
             val f=d*a
-            val q=spin(if(front)-.084 else .372,if(front).0 else PI+atan2(x,.533),.041*sin(t*3+i))
+            val q=spin(if(front)-.084 else .322,if(front).0 else PI+atan2(x,.533),.041*sin(t*3+i))
             val seat=post.ride.origin+if(front)V(-x*2.53,.092+.014*sin(t*3),-1.28)
-                else V(x,h+.0044*cos(t*3.03+i)-.04*(1-a),.499+.01*sin(i+t))
+                else V(x,h+.0044*cos(t*3.03+i)-.04*(1-a),.525+.006*sin(i+t))
             val s=f*scales[i]
             base[i].pose(seat,q,f*.91)
             snow[i].pose3(seat+V(.0,.008*f,.0),q,V(2.91,.88,2.21)*f)
             val glint=seat+q*V(-.067,.027,.03)*f
             light[i].pose(glint,q,f*(5.13+hit))
             gold[i].pose(glint,q*spin(z=.297*sin(phase*PI)),f*(1.31+hit))
-            val rot=q*spin(.125-.128*liftOnBeat,if(i==2)-1.09 else .135*sin(t*3.16+i),.08*cos(phase*PI))
-            val offset=V(if(i==2)-.017 else .0,lift[i]*scales[i]+.013+.029*liftOnBeat,.012)*f
+            val dig=if(i==5)(right-left)*.049 else .0
+            val lead=if(m.garland.awarded&&m.step==SnowMail.Step.DUET).246*m.heart else .0
+            val yaw=when(i){
+                2->-1.09
+                5->.307*sin(phase*PI)+.327*(right-left)
+                else->.135*sin(t*3.16+i)
+            }
+            val rot=q*spin(.125-.128*liftOnBeat,yaw+lead,.08*cos(phase*PI)-dig*5.15+.071*(right-left))
+            val offset=V(if(i==2)-.017 else dig,lift[i]*scales[i]+.013+.029*liftOnBeat,.012)*f
+            if(!party)for(j in 0..1){
+                val r=if(j==0)left else right
+                val h0=if(i==4).095 else .146
+                val at=seat+q*V((j*2-1)*(.104+.031*r),h0+.031*r,.043)*f
+                accents[j].pose(at,q*spin(z=t*3.327),f*.933*r)
+            }
             bodies[i].pose(seat+q*offset,rot,s)
-            pose(i,phase,liftOnBeat,t)
+            pose(i,phase,liftOnBeat,t,left,right)
         }
     }
     /** The photographer runs in on the timer. Keep the real town actors
