@@ -127,7 +127,6 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     val returnBase get()=bonus.p
     val lastNote get()=time-shine.maxOrNull()!!
     private var cheer=-10.0
-    private var lastNose=-10.0
     private var recoil=-10.0
     private var fling=-10.0
     private var melody=-1
@@ -241,7 +240,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         treeAt=null;treePick=null;unwrap=Z;held="";lastHit=-1;singer=-1;measure=-1;lastPhrase=-8.0
         order.clear();lit.fill(false);fired.fill(-8.0);bounce.fill(-8.0);shine.fill(-8.0)
         bonusTimes.fill(-32.0);discovered.fill(false);roofIndex=-1;repeated=false
-        frost=-10.0;cheer=-10.0;lastNose=-10.0;recoil=-10.0;fling=-10.0;replay=-40.0;lastBell=-1.0
+        frost=-10.0;cheer=-10.0;recoil=-10.0;fling=-10.0;replay=-40.0;lastBell=-1.0
         melody=-1;ride.reset();rail.reset();signature.clear();skyScore.reset();lighting.reset();choir.reset();railway.reset();charms.clear();lastLockTone=-2.0
         effort=0.0;draw=Z;reach=Z;target=-1;picked=-1;misses=0;sent=0
         lastStep=0;lastLock=-1;acting.reload(true);go(Phase.READY);drawScene()
@@ -261,7 +260,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         if(held.isNotEmpty())return
         if(key=="nose"){
             if(phase==Phase.TREE){reset();cue("pluck");return}
-            if(phase==Phase.READY && time-lastNose>.38){lastNose=time;cue("boop",nosePosition);return}
+            if(phase==Phase.READY && acting.tickleNose())cue("boop",nosePosition)
             return
         }
         val letter=key.startsWith("replyNote")
@@ -285,7 +284,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
                 }
                 if(!Town.valid(i)&&key!="parcel")return
                 picked=if(Town.valid(i))i else assistTarget
-                ride.ready();target=picked;draw=Z;reach=Z;stretch=Z;tracking=false;cue("pluck");go(Phase.ASSIST)
+                acting.grasp();ride.ready();target=picked;draw=Z;reach=Z;stretch=Z;tracking=false;cue("pluck");go(Phase.ASSIST)
             }
             Phase.GIFT->if(key=="reply"||key=="replyLid"||key=="parcel")open()
             Phase.TREE->when{
@@ -344,7 +343,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     fun begin():Boolean{
         if(phase!=Phase.READY||mail.active)return false
         residents.chosenBird=0
-        ride.ready();go(Phase.PULL);draw=Z;reach=Z;stretch=Z;tracking=false;aim=0.0;effort=0.0;target=-1;lastLock=-1;lastStep=0
+        acting.grasp();ride.ready();go(Phase.PULL);draw=Z;reach=Z;stretch=Z;tracking=false;aim=0.0;effort=0.0;target=-1;lastLock=-1;lastStep=0
         starGuide.aim(-1)
         cue("pluck",home,.7,.91);return true
     }
@@ -507,6 +506,8 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         while(left>1e-7){
             val dt=min(left,.025);time+=dt;age+=dt;left-=dt
             ride.tick(dt)
+            acting.followGift(dt,unwrap,treeAt)
+            if(acting.littlePuff(dt))cue("poof",nosePosition,.37,1.29)
             mail.tick()
             choir.tick()
             railway.tick()
@@ -568,8 +569,12 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         val rest=phase==Phase.READY
         val t=time
         val bounceBack=sin(29*(t-recoil))*exp(-7*(t-recoil))
-        val jiggle=pulse(t-cheer,.64)+if(inConcert).43*pulse(songTime%Town.TICK,Town.TICK) else .0
-        val noseTap=pulse(t-lastNose,.4)
+        val aimPoint=if(tracking)ghost else destination()
+        val watching=if(pulling)aimPoint else end
+        val direction=(watching.x-ride.origin.x)/max(.65,ride.origin.z-watching.z)
+        val ray=(direction*1.23).coerceIn(-1.0,1.0)
+        val kick=t-recoil
+        val noseTap=acting.tickle
         val nod=pulse(t-recoil,.43)
         val micro=sin(t*2.31)
         val flying=phase==Phase.FLY
@@ -581,15 +586,21 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
             else->home+V(0.0,.003*micro,0.0)+(if(rest)acting.atRest else Z)
         }
         val wonder=if(flying)pulse(fn,1.0)else .0
-        val sense=if(flying)((end.x-ride.origin.x)/max(.65,ride.origin.z-end.z)).coerceIn(-.81,.81) else .0
-        val stretchY=if(pulling)(-reach.y*.438) else if(flying)-reach.y*.438*relax else .0
-        val gaze=.114*sin(t*1.037)+.102*turning+.648*sense*wonder-.71*acting.bend
+        acting.watch(turning,ray,wonder,kick)
+        val jiggle=when{
+            phase==Phase.LAND->acting.bounce
+            inConcert->.43*pulse(songTime%Town.TICK,Town.TICK)
+            else->pulse(t-cheer,.64)
+        }
+        val sense=if(flying)direction.coerceIn(-.81,.81) else .0
+        val stretchY=if(pulling)(-reach.y*.438) else if(flying)-reach.y*.438*relax else acting.relaxation
+        val gaze=(if(rest).098*sin(t*1.037) else .0)+.049*turning+acting.headTurn-.53*acting.bend
         val weight=(if(rest)acting.seatDip else .0)+acting.contact
         val duck=if(pulling)k else if(flying)(power/.161).unit()*relax else 0.0
         val lean=acting.bend+.0062*duck*tanh(aim*2.98)
-        val deerPos=deer+V(lean+.006*turning+.021*sense*wonder,.0041*micro-stretchY+.013*jiggle-.014*nod-.0102*weight+.0052*acting.curious,.006*noseTap-.014*wonder)
-        little.pose(deerPos,spin(-.344-.071*nod-.093*jiggle+.097*duck-.117*wonder+.113*weight-.105*acting.curious,
-            gaze, .043*sin(t*1.1)+.184*noseTap+.053*turning-.091*jiggle-.99*acting.bend+.093*weight),HAND)
+        val deerPos=deer+V(lean+.006*turning+.021*sense*wonder,.0041*micro-stretchY+.013*jiggle-.014*nod-.0102*weight+.0052*acting.curious+acting.rise,.006*noseTap-.014*wonder)
+        little.pose(deerPos,spin(-.344-.071*nod-.093*jiggle+.097*duck+.113*weight-.105*acting.curious+acting.chin,
+            gaze, .043*sin(t*1.1)+.184*noseTap+.053*turning-.091*jiggle-.89*acting.bend+.093*weight+acting.headTilt),HAND)
         sled.pose(V(.347*acting.bend,-.3779+.005*micro+.008*jiggle-.004*weight,-.613),spin(-.109,.019*sin(t*1.19),.009*sin(t*1.47)),HAND)
         val salute=(phase==Phase.THANKS||phase==Phase.GIFT||phase==Phase.OPEN||phase==Phase.TREE)
         for(i in twinkles.indices){
@@ -599,25 +610,23 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
             val lev=.094+.144*sin(a*.44)+i*.037
             twinkles[i].pose(V(side*r,lev,-1.71+.127*sin(a)),spin(z=.56*t+i),(.25+.75*abs(sin(a*2.1)))*if(salute)1.88 else 1.036)
         }
-        val kick=t-recoil
         val brim=pulse(kick-.054,.361)-.348*pulse(kick-.415,.241)
-        val earsBack=pulse(kick,.239)-.842*pulse(kick-.239,.356)
         val lift=pulse(acting.receiving-.183,.438)
-        acting.pose(turning,k,kick,sense,wonder,jiggle,noseTap,brim)
+        acting.pose(k,jiggle,brim)
         hair.shown=acting.smiling
-        cap.pose(V(-.044,.0562+.0026*micro+.0076*jiggle+.0136*brim+.0097*lift-.0032*weight,.0244),
-            spin(.043+.314*brim-.081*duck,-.121+.091*lift,.038+.24*brim-.087*noseTap+.118*weight),1.071)
+        cap.pose(V(-.044,.0562+.0026*micro+.0076*jiggle+.0136*brim+.0097*lift-.0032*weight+.0074*acting.hat,.0244),
+            spin(.043+.314*brim-.081*duck,-.121+.091*lift,.038+.24*brim-.087*noseTap+.118*weight+.198*acting.hat),1.071)
         tails.pose(V(.04,-.065,.036),spin(.186+.213*nod+.221*duck,.363,.467+.13*sin(t*4.172)+.804*brim+.329*lift))
         neckBell.pose(V(.0,-.082,.062),spin(.15*bounceBack,.241*sin(t*2.53),.173*sin(t*3.512)+.68*jiggle+.413*brim-.341*weight))
         for(i in 0..1){
             val side=i*2-1
-            val wave=if(rest&&sent==0&&i==0)pulse(t%7.741-1.811,1.267) else .0
+            val wave=max(acting.wave(i),if(rest&&sent==0&&i==0&&noseTap<=.01&&!mail.active&&acting.muzzle<.002)pulse(t%7.741-1.811,1.267) else .0)
             val catching=max(.0,acting.contact)+.74*lift
             val paw=.007*k+.008*brim+.024*(catching+jiggle)
             paws[i].pose(V(side*(.071+.008*wave-.009*catching-.006*duck)+.284*acting.bend,.016+.003*sin(t*2.938+i)+.043*wave+paw,.05),
                 spin(.248+wave*.827+.416*duck+.38*catching,.126*side,side*(.052+.217*k+.231*catching+wave*.419*cos(t*16.394))),.956)
         }
-        nose.pose(V(0.0,-.0138+.0011*k,.0734),identity,1.0+.195*noseTap+.083*jiggle+.055*duck+.042*weight)
+        nose.pose(V(0.0,-.0138+.0011*k,.0734),identity,1.0+.195*noseTap+.083*jiggle+.055*duck+.042*weight+acting.muzzle)
         val middle=when {
             pulling || rest -> carry+V(0.0,-.005,-.012)
             flying -> (home+reach*relax)+V(0.0,-.005,-.012-.016*bounceBack)
@@ -631,7 +640,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
             bells[i].pose(pivot+flex*V(.115*s,.084,.003),spin(-.163,.0,.239*s+.26*sin(t*3.39+i)+.657*bounceBack*s-.343*weight*s+.221*k*s))
             ears[i].pose(V(.0628*s,.0251,-.01),
                 spin(x=.23*duck-.188*brim,y=s*.211*duck,
-                    z=s*(.044*sin(t*2.66+i)+.42*earsBack+.168*jiggle+.27*noseTap+.089*turning*s-.318*duck-.238*weight+.122*acting.curious)))
+                    z=s*(.044*sin(t*2.66+i)+acting.ear(i)+.148*jiggle+.089*turning*s-.318*duck-.238*weight+.122*acting.curious)))
             val tip=little.p+little.rot*(pivot+flex*V(.0884*s,.0816,.0086))*HAND
             val away=middle-tip
             bands[i].pose3(tip+away*.5,alongX(away),V(max(.001,away.length()),HAND*(1.0-k*.14),HAND))
@@ -649,7 +658,6 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
             val glint=Resonance.read(Resonance.effects.getValue("starwake"),age-.258*speed)
             dart.pose(V(.0,.012,.0),spin(z=age*3.4),(.714+glint*.373+gain*.19)*pulse(fn,.997))
         }else{snap.shown=false;dart.shown=false}
-        val aimPoint=if(tracking)ghost else destination()
         ride.paint(t,fn){u->flight(u,start,end,power)}
         val emitDots=pulling&&effort>Town.SHORT||flying
         val markSize=when(target){
