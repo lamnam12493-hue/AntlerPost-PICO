@@ -39,3 +39,6 @@ google-services.json
 *.key
 .env
 .env.*
+.vibelab/
+/assets/
+.pico-env.json
