@@ -11,7 +11,7 @@ app:
   # Required, max 1000 characters
   description: |-
     ## 拉低礼盒，小鹿会探出头
-    用手柄下拉、瞄准、松开。小鹿先闭一下眼，再追着礼物看。也可以直接点一扇窗，或点红礼盒，请它帮忙送。等礼时，隔半秒碰一次红鼻子，试试第三下。
+    允许手部追踪后，把手伸到红礼盒旁，用拇指和食指捏住，向下拉一拉再松开。也可以用手柄瞄准投递。小鹿先闭一下眼，再追着礼物看。也可以直接点一扇窗，或点红礼盒，请它帮忙送。等礼时，隔半秒碰一次红鼻子，试试第三下。
 
     ## 八扇窗，合奏一首歌
     第一份送给狐狸制琴坊，小提琴就先出声。换成圣诞玩具坊，改由八音盒起头。送完八份，窗光沿着你走过的路回来。拆开蝴蝶结，听全镇为你演奏。
@@ -23,7 +23,7 @@ app:
     - 六位朋友各有一件挂饰。收齐后点左边的红袜子，听一场屋顶音乐会。也可以回一段自己的旋律。
     - 点屋檐灯，请知更鸟带你拆八封信，或直接送一份礼物给邮差。按下柜台上的相机，这次，给拍照的人也留个位置。
 
-    支持坐姿、手柄和离线游玩。本机保存邮票、朋友、合影、拆信与挂饰进度、上次听完的演出和最近写好的回信。
+    支持坐姿、手势追踪、手柄和离线游玩。本机保存邮票、朋友、合影、拆信与挂饰进度、上次听完的演出和最近写好的回信。
   # Required, select exactly 1 preset content tag key (avoid vibelab_server_all_apps_type_other when a specific tag applies):
   #   - vibelab_server_vibe_app_tag_utility (实用工具)
   #   - vibelab_server_vibe_app_tag_productivity (办公效率)
@@ -70,7 +70,7 @@ version:
 
     《鹿角快递》是一款坐在雪橇上玩的空间音乐小游戏。送礼顺序决定八件乐器怎样接奏，最后一户带来树灯、极光或午夜列车。保留五扇亮窗，再送三份就能换个结尾。
 
-    礼盒拉低时，小鹿会探头看。送出第八份后，八扇窗把星光送回鹿角前。邮局里可以接住六位朋友的铃声，收下各自的挂饰。收齐后点红袜子，听屋顶音乐会。也别忘了等邮差跑进合影。支持坐姿和手柄操作，收藏自动保存在本机。
+    礼盒拉低时，小鹿会探头看。送出第八份后，八扇窗把星光送回鹿角前。邮局里可以接住六位朋友的铃声，收下各自的挂饰。收齐后点红袜子，听屋顶音乐会。也别忘了等邮差跑进合影。支持裸手近距离捏取礼物、拨响雪橇铃，也能用手柄游玩。收藏自动保存在本机。
   # Optional: contact email, max 155 bytes
   # contact_email: ""
   # Optional: review notes, max 1000 characters
@@ -91,6 +91,7 @@ build:
   ai_model: "GPT-6"
   # Required: at least 1 of body_tracking | hand_tracking | eye_tracking | expression_simulation | avatar | mixed_reality | mixed_reality_capture | controller_support | none (none cannot be combined with others)
   features:
+    - hand_tracking
     - controller_support
   # Optional: 0-3 unique teammate names, max 20 characters each
   teammates: []

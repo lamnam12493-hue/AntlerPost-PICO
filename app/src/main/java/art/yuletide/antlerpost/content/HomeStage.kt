@@ -2,6 +2,7 @@ package art.yuletide.antlerpost.content
 
 import android.content.pm.ApplicationInfo
 import android.util.Log
+import art.yuletide.antlerpost.platform.canTrackHands
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -209,7 +210,7 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         return Fingers(local(HandJoint.Index.INDEX_TIP)?:return null,
             local(HandJoint.Index.THUMB_TIP)?:return null)
     }
-    fun frame(dt:Double,head:HMDTrackingProvider,sensor:HandTrackingProvider) {
+    fun frame(dt:Double,head:HMDTrackingProvider,sensor:HandTrackingProvider?) {
         if(closed)return
         elapsed+=dt
         val eye=head.latestData.hmdPose
@@ -236,8 +237,8 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
             val right=scene.convertRotationFrom(eye.rotation,null).rotateVector(Vector3(1f,0f,0f)).vec()
             if(pos.sane()&&right.sane())music.listener=Listener(pos,right,game.ride.origin)
         }
-        val h=sensor.latestData
-        hands.sample(fingers(h.left),fingers(h.right),dt)
+        val h=try { sensor?.latestData } catch (_: SecurityException) { null }
+        hands.sample(fingers(h?.left),fingers(h?.right),dt)
         game.update(if(game.inConcert)music.animationStep(game.songTime,dt) else dt)
         desk.sync(game,dt)?.let {
             if(it==Dispatch.visit()){game.stopFinding();faceOffice(true)}else if(turned)faceOffice(false)
@@ -287,7 +288,7 @@ internal fun HomeStage(desk:Desk){
     val meters=LocalPhysicalLengthConverter.current
     val life=LocalLifecycleOwner.current.lifecycle
     val head=remember { HMDTrackingProvider() }
-    val hands=remember { HandTrackingProvider() }
+    var hands by remember { mutableStateOf<HandTrackingProvider?>(null) }
     var stage by remember { mutableStateOf<Street?>(null) }
     var playing by remember { mutableStateOf(life.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     DisposableEffect(life){
@@ -296,10 +297,21 @@ internal fun HomeStage(desk:Desk){
             if(event==Lifecycle.Event.ON_STOP)playing=false
         }
         life.addObserver(observer)
-        head.start();hands.start()
+        head.start()
         onDispose {
             life.removeObserver(observer)
-            hands.stop();head.stop();stage?.close()
+            head.stop();stage?.close()
+        }
+    }
+    val enableHands = canTrackHands.value && playing
+    DisposableEffect(enableHands) {
+        val provider = if(enableHands) try {
+            HandTrackingProvider().also { it.start() }
+        } catch (_: RuntimeException) { null } else null
+        hands = provider
+        onDispose {
+            hands = null
+            if(provider!=null)runCatching { provider.stop() }
         }
     }
     SpatialView(modifier=Modifier.fillMaxSize()
