@@ -23,6 +23,11 @@ class SnowRoute(private val post:Post) {
         0->"glintRose";1->"glintAmber";2->"trill1";else->"trill0"
     })}
     private val span=doubleArrayOf(-.462,-.255,.0,.258,.473)
+    private val runnerMist=List(12){post.item("fingerFlurry$it",if(it%3==0)"spark" else "guidePearl")}
+    private val compass=post.item("fingerCompass","glintAmber")
+    private var bumpAt=-10.0
+    val atEdge get()=post.time-bumpAt<1.32
+    var direction=0;private set
     private val pressure=DoubleArray(2)
     private val lean=DoubleArray(2)
     private val last=DoubleArray(2){-80.0}
@@ -51,11 +56,13 @@ class SnowRoute(private val post:Post) {
     val sinceRing get()=post.time-previous
     val speed get()=if(moving)sin(PI*(sinceMove/journey).unit()) else .0
     fun reset(){
-        origin=Z;stop=0;moving=false;motif=0;accent=0
+        origin=Z;stop=0;moving=false;bumpAt=-10.0;direction=0;motif=0;accent=0
         last.fill(-80.0);changed.fill(1.0);dualRate=1.0;lean.fill(.0);pressure.fill(.0);struck.fill(0)
         began=-20.0;previous=-20.0;chord=-20.0;sinceAccent=-12.0;braking=false
     }
-    fun hand(i:Int)=V((if(i==0)-1.0 else 1.0)*.221,-.312,-.535)
+    fun hand(i:Int)=V((2*i-1)*.183,-.265,-.433)
+    fun arrow(i:Int)=V((i*2-1)*.29494,-.32547,-.51511)*Post.BOARD
+    fun tugging(i:Int)=pressure[i]
     fun key(name:String)=when(name){"tug0"->0;"tug1"->1;else->-1}
     fun nearest(p:V):Int {
         val i=if(p.x<.0)0 else 1
@@ -63,7 +70,7 @@ class SnowRoute(private val post:Post) {
     }
     fun tug(i:Int,distance:Double){
         if(i !in 0..1||!distance.isFinite())return
-        pressure[i]=(distance/.054).unit()
+        pressure[i]=(distance/.034).unit()
     }
     fun strike(i:Int){
         if(i !in 0..1)return
@@ -107,13 +114,16 @@ class SnowRoute(private val post:Post) {
         if(post.phase!=Phase.READY&&post.phase!=Phase.TREE)return false
         val next=if(direction==0)0 else (stop+direction).coerceIn(-2,2)
         if(next==stop){
+            bumpAt=post.time
             post.sound("bumper",if(direction<0)hand(0) else hand(1),.51,.944)
             return false
         }
+        this.direction=if(next>stop)1 else -1
+        bumpAt=-10.0
         from=origin.x;stop=next;began=post.time
         moving=true;braking=false
         journey=1.09+abs(span[stop+2]-from)*1.62
-        post.sound("runners",V(direction*.26,-.37,-.601),.83,1.53/journey)
+        post.sound("runners",V(this.direction*.235,-.263,-.418),.83,1.53/journey)
         return true
     }
     fun tick(delta:Double){
@@ -125,7 +135,7 @@ class SnowRoute(private val post:Post) {
         origin=V(x,.0,-.768*x*x)
         if(u>.835&&!braking){
             braking=true
-            post.sound("stopbell",V(.26*stop,-.15,-.54),.55,2.0.pow((intArrayOf(-5,-3,0,4,7)[stop+2])/12.0))
+            post.sound("stopbell",V(direction*.198,-.19,-.41),.55,2.0.pow((intArrayOf(-5,-3,0,4,7)[stop+2])/12.0))
         }
         if(u>=1.0)moving=false
     }
@@ -151,7 +161,7 @@ class SnowRoute(private val post:Post) {
             val glow=max(pulse(age,.719),.61*speed)+.86*reply
             val h=hand(i)
             val r=lean[i]
-            val root=h+V(.028*r*d,.034-.016*r+.006*punch,.004*r)
+            val root=h+V(.032*r*d,.034-.016*r+.006*punch,.014*r)
             reins[i].pose(root,spin(.064+.111*r,.137*d,.057*sin(t*2.416+i)+d*(.763*kick+.381*r+.083*speed)),1.0+.047*punch)
             clappers[i].pose(V(.0,-.038,.0),spin(z=-d*(1.149*kick+.38*r)))
             lamps[i].pose(V(.0,-.042,.031),identity,2.83+4.88*glow+1.553*r)
@@ -177,8 +187,24 @@ class SnowRoute(private val post:Post) {
         }
         for(i in junction.indices){
             val lit=stop+2==i
-            val k=(i-2)*.018
-            junction[i].pose(V(k,-.409-.002*abs(i-2),-.547),spin(x=-.452),if(lit).661+.124*speed else .269)
+            val k=(i-2)*.022
+            junction[i].pose(V(k,-.213,-.419),spin(x=-.452),if(lit).56+.124*speed else .292)
+        }
+        // A brass traveller moves with the real stop position. Loose snow
+        // streams the opposite way. Neither the horizon nor the head tilts.
+        val hi=span.indexOfFirst{it>=origin.x}.coerceIn(1,4)
+        val cursor=hi-3+(origin.x-span[hi-1])/(span[hi]-span[hi-1])
+        val anticipation=lean[1]-lean[0]
+        compass.pose(V(cursor*.022+.011*anticipation,-.202,-.414),spin(z=-.29*direction*speed),
+            .57+.175*speed+.14*abs(anticipation),moving||abs(anticipation)>.1||sinceMove<journey+.89)
+        for((j,f) in runnerMist.withIndex()){
+            if(!moving){f.shown=false;continue}
+            val u=(sinceMove*1.42+j*.38197)%1.0
+            val side=if(j%2==0)-1 else 1
+            val x=.316*side+.204*(.5-u)*direction
+            val y=-.239+.052*sin(PI*u)+.009*(j%3)
+            f.pose(V(x,y,-.456-.027*(j%4)),spin(z=direction*u*3),
+                (.31+.095*(j%3))*speed*sin(PI*u))
         }
         val fly=post.phase==Phase.FLY
         for(i in trails.indices){

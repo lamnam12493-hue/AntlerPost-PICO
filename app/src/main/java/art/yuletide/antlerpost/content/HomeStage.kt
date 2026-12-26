@@ -49,7 +49,10 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
     private val game=Post(music::cue).apply {
         restoreStamps(saved);restoreBook(buddies,checkpoint);mail.restore(song);mail.studio.restore(journal);mail.garland.restore(trinkets)
     }
-    private val hands=DeliveryHands(game)
+    private var mounts=album.getInt("placements",-1)
+    private var introduced=album.getBoolean("postOfficeSeen",false)
+    private val hands=DeliveryHands(game,::activate)
+    private val keys=ArrayList<EnamelKey>()
     private val lights=HouseLights()
     private val actors=ArrayList<Miniature>(game.toys.size)
     private val hits=mutableMapOf<Long,String>()
@@ -63,6 +66,7 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
     private var state:Phase?=null
     private var priorTarget=-1
     init{
+        game.keepsakes.restore(mounts,introduced)
         root.addChild(anchorSpace)
         anchorSpace.addChild(scene)
         scene.addChild(valley)
@@ -97,7 +101,9 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
                 "hare"->hit(obj,"hare",V(.102,.187,.101),V(.0,.086))
                 "postie"->hit(obj,"postie",V(.116,.187,.112),V(.0,.084))
                 "driftPile"->hit(obj,"snow",V(.19,.101,.136),V(.0,.031))
-                else->if(part.id.startsWith("railGem")){
+                else->if(part.id.startsWith("fingerPresent")||part.id.startsWith("fingerHook")&&!part.id.startsWith("fingerHookGlow")){
+                    hit(obj,part.id,V(.069,.067,.056))
+                }else if(part.id.startsWith("railGem")){
                     hit(obj,part.id,V(.064,.066,.042))
                 }else if(part.id.startsWith("house")){
                     hit(obj,part.id,V(.341,.529,.203),V(.0,.249,.004))
@@ -105,7 +111,7 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
             }
         }
         for(i in 0..1){
-            val button=Entity().also {scene.addChild(it);it.pose().position=V((i*2-1)*.29494,-.32547,-.51511).pico()}
+            val button=Entity().also {scene.addChild(it);it.pose().position=game.ride.arrow(i).pico()}
             hit(button,"sled$i",V(.066,.056,.033))
         }
         val pond=Entity().also {valley.addChild(it);it.pose().position=(Town.ice*Town.WORLD).pico()}
@@ -130,19 +136,15 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         place("postScale",SnowMail.weight,V(.089,.071,.054))
         place("camera",Photograph.camera,V(.097,.071,.058))
         for(i in 0..7)place("giftBox$i",SnowMail.boxes[i],V(if(i==2).078 else .109,if(i==7).079 else .101,.085))
-        fun sign(surface:Entity,left:String,center:String,right:String){
-            // The endpoints align with the two gold pills in Postmark's texture.
-            for((i,name) in listOf(left,center,right).withIndex()){
-                val piece=Entity().also{surface.addChild(it)}
-                piece.pose().position=V((i-1)*.161,.0,.0).pico()
-                hit(piece,name,V(if(i==1).214 else .106,.052,.018))
-            }
-        }
         returnAddress=Postmark(scene,true)
-        sign(returnAddress.sign,"postDoor","postDoor","officeAction")
-        returnAddress.sync(game)
         instructions=Postmark(scene)
-        sign(instructions.sign,"visitOffice","mailbox","collection")
+        // The two captions are render-only. These are the only near UI targets.
+        for(i in DeckKeys.names.indices){
+            val pad=EnamelKey(scene,i)
+            keys.add(pad)
+            hit(pad.key,DeckKeys.names[i],DeckKeys.extent(i))
+        }
+        returnAddress.sync(game)
         instructions.sync(game)
         if(debug)Log.i("AntlerPost","Built "+actors.size+" actors from "+mesh.size+" meshes with "+hits.size+" targets")
     }
@@ -160,15 +162,26 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         if(show==turned)return
         hands.interrupt()
         turned=show
+        if(show)game.keepsakes.visit()
         scene.pose().quaternion=spin(y=if(show)PI else .0).pico()
         if(debug)Log.i("AntlerPost","Facing office="+show)
     }
-    fun tap(e:Entity?)=key(e)?.let {
+    fun tap(e:Entity?){
+        val name=key(e)?:return
+        if(name in DeckKeys.names)hands.rayKey(name) else activate(name)
+    }
+    private fun activate(it:String){
+        if(it.startsWith("fingerHook")||it.startsWith("fingerPresent")){game.keepsakes.touch(it);return}
+        if(it=="rearLeft"||it=="rearRight"){game.mail.side(if(it=="rearLeft")0 else 1);return}
+        if(it=="paperStack"){game.tap(it);return}
+        if(it=="mailbox" && (game.canResume||game.phase==Phase.TREE&&game.atRest)){
+            if(Dispatch.replayLastThree().applyTo(game)){faceOffice(false);return}
+        }
         if(debug)Log.i("AntlerPost","Tap "+it)
         if(it=="visitOffice"){
             if(game.atRest && !game.ride.moving){game.stopFinding();faceOffice(true)}
             else if(game.mail.active){desk.request();openDesk()}
-            return@let
+            return
         }
         if(it=="officeAction"){
             val studio=game.mail.studio
@@ -182,14 +195,14 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
                 studio.picture>0 && (!studio.invited||studio.printed)->{desk.request(2);openDesk()}
                 else->game.tap("camera")
             }
-            return@let
+            return
         }
         if(it=="postDoor"){
             if(turned||game.mail.active){
                 game.mail.command(SnowMail.LEAVE)
                 faceOffice(false)
             }else game.tap("postWing")
-            return@let
+            return
         }
         if((it=="mailbox"||it=="collection") && game.held.isEmpty()){
             desk.request(if(it=="collection")1 else 0)
@@ -202,13 +215,42 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
     fun drag(e:Entity?)=key(e)?.let {hands.drag(it)}
     fun move(v:V)=hands.shift(v)
     fun drop(cancel:Boolean)=hands.drop(cancel)
-    private fun fingers(h:HandPose?):Fingers?{
+    // Map joint names explicitly. No assumptions about list order or a
+    // contiguous stream of joints during partial occlusion.
+    private val left=arrayOfNulls<V>(21)
+    private val right=arrayOfNulls<V>(21)
+    private fun fingers(h:HandPose?,pose:Array<V?>):Fingers?{
         if(h==null)return null
-        fun local(k:HandJoint.Index)=h.handJoints.firstOrNull{it.index==k}?.let {
-            scene.convertPositionFrom(it.position,null).vec()
+        pose.fill(null)
+        for(j in h.handJoints){
+            val at=when(j.index){
+                HandJoint.Index.WRIST->0
+                HandJoint.Index.THUMB_METACARPAL->1
+                HandJoint.Index.THUMB_PROXIMAL->2
+                HandJoint.Index.THUMB_DISTAL->3
+                HandJoint.Index.THUMB_TIP->4
+                HandJoint.Index.INDEX_PROXIMAL->5
+                HandJoint.Index.INDEX_INTERMEDIATE->6
+                HandJoint.Index.INDEX_DISTAL->7
+                HandJoint.Index.INDEX_TIP->8
+                HandJoint.Index.MIDDLE_PROXIMAL->9
+                HandJoint.Index.MIDDLE_INTERMEDIATE->10
+                HandJoint.Index.MIDDLE_DISTAL->11
+                HandJoint.Index.MIDDLE_TIP->12
+                HandJoint.Index.RING_PROXIMAL->13
+                HandJoint.Index.RING_INTERMEDIATE->14
+                HandJoint.Index.RING_DISTAL->15
+                HandJoint.Index.RING_TIP->16
+                HandJoint.Index.LITTLE_PROXIMAL->17
+                HandJoint.Index.LITTLE_INTERMEDIATE->18
+                HandJoint.Index.LITTLE_DISTAL->19
+                HandJoint.Index.LITTLE_TIP->20
+                else->continue
+            }
+            val point=scene.convertPositionFrom(j.position,null).vec()
+            if(point.sane()&&point.length()<2.1)pose[at]=point
         }
-        return Fingers(local(HandJoint.Index.INDEX_TIP)?:return null,
-            local(HandJoint.Index.THUMB_TIP)?:return null)
+        return Fingers(pose[8]?:return null,pose[4]?:return null,pose)
     }
     fun frame(dt:Double,head:HMDTrackingProvider,sensor:HandTrackingProvider?) {
         if(closed)return
@@ -234,21 +276,28 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         }
         if(valid){
             val pos=scene.convertPositionFrom(eye.position,null).vec()
-            val right=scene.convertRotationFrom(eye.rotation,null).rotateVector(Vector3(1f,0f,0f)).vec()
+            val facing=scene.convertRotationFrom(eye.rotation,null)
+            val right=facing.rotateVector(Vector3(1f,0f,0f)).vec()
+            game.keepsakes.look(facing.rotateVector(Vector3(0f,0f,-1f)).z.toDouble())
             if(pos.sane()&&right.sane())music.listener=Listener(pos,right,game.ride.origin)
         }
+        game.trackingAllowed=canTrackHands.value
         val h=try { sensor?.latestData } catch (_: SecurityException) { null }
-        hands.sample(fingers(h?.left),fingers(h?.right),dt)
+        hands.sample(fingers(h?.left,left),fingers(h?.right,right),dt)
+        if(game.mail.active)game.keepsakes.visit()
         game.update(if(game.inConcert)music.animationStep(game.songTime,dt) else dt)
         desk.sync(game,dt)?.let {
             if(it==Dispatch.visit()){game.stopFinding();faceOffice(true)}else if(turned)faceOffice(false)
             if(debug)Log.i("AntlerPost","Desk delivered $it")
         }
-        if(saved!=game.stamps || buddies!=game.pals || checkpoint!=game.bookmark || song!=game.mail.saved || journal!=game.mail.studio.journal || trinkets!=game.mail.garland.memory){
+        if(saved!=game.stamps || buddies!=game.pals || checkpoint!=game.bookmark || song!=game.mail.saved || journal!=game.mail.studio.journal || trinkets!=game.mail.garland.memory||
+            mounts!=game.keepsakes.places||introduced!=game.keepsakes.introduced){
+            mounts=game.keepsakes.places;introduced=game.keepsakes.introduced
             saved=game.stamps;buddies=game.pals;checkpoint=game.bookmark
             song=game.mail.saved;journal=game.mail.studio.journal;trinkets=game.mail.garland.memory
             album.edit().putInt("stamps",saved).putInt("friends",buddies)
-                .putString("lastConcert",checkpoint).putString("song",song).putInt("photoJournal",journal).putInt("garland",trinkets).apply()
+                .putString("lastConcert",checkpoint).putString("song",song).putInt("photoJournal",journal).putInt("garland",trinkets)
+                .putInt("placements",mounts).putBoolean("postOfficeSeen",introduced).apply()
             if(debug)Log.i("AntlerPost","Album bits="+saved+" buddies="+buddies+" checkpoint="+checkpoint)
         }
         if(carriage!=game.ride.origin){
@@ -257,7 +306,8 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         }
         lights.sync(game.lighting)
         for(i in actors.indices)actors[i].sync()
-        returnAddress.sync(game,turned)
+        for(i in keys.indices)keys[i].sync(game,hands.press(i))
+        returnAddress.sync(game)
         instructions.sync(game)
         if(debug&&(game.phase!=state||priorTarget!=game.target)){
             state=game.phase;priorTarget=game.target
@@ -274,6 +324,7 @@ private class Street(private val mesh:Map<String,MeshResource>,val music:Spatial
         runCatching{scene.enabled=false}
         returnAddress.close()
         instructions.close()
+        keys.forEach{it.close()}
         arrival?.close()
         mesh.values.forEach {runCatching {it.close()}}
         lights.close()
@@ -329,18 +380,19 @@ internal fun HomeStage(desk:Desk){
     ){content,_ ->
         val debug=(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE)!=0
         val stamp=android.os.SystemClock.elapsedRealtime()
-        val (buffer,bank)=withContext(Dispatchers.IO){
-            app.assets.open("toys.bin").use{it.readBytes()} to readMusic(app)
+        val (buffer,bank,gloves)=withContext(Dispatchers.IO){
+            Triple(app.assets.open("toys.bin").use{it.readBytes()},readMusic(app),app.assets.open("winter.bin").use{it.readBytes()})
         }
         if(debug)Log.i("AntlerPost","Loaded "+buffer.size+" bytes in "+(android.os.SystemClock.elapsedRealtime()-stamp)+" ms")
         val opening=Entity()
         content.addEntity(opening)
         var arrival:Arrival?=null
         val shapes=try{
+            val wardrobe=buildMiniatures(gloves){_,_->}
             buildMiniatures(buffer){loaded,fraction->
                 if(arrival==null)arrival=Arrival(opening,loaded)
                 arrival?.advance(head,fraction)
-            }
+            }+wardrobe
         }catch(failure:Throwable){
             arrival?.close()
             throw failure

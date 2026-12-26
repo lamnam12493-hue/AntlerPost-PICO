@@ -70,8 +70,11 @@ object Town {
         val close=abs(ix-x)
         val near=ix+2
         val far=ix+6
-        val low=if(previous==near).036 else .043
-        val high=if(previous==near).101 else .094
+        val low=if(previous==near).030 else .037
+        val high=if(previous in 0..4).102 else .098
+        // Retain the indicated roof across a few mm of release tremor.
+        if(previous in 0..4 && abs(x-column(previous))<.55 && p in .030..high)return previous
+        if(previous in 5..7 && abs(x-column(previous))<.536 && p in .108.. .193)return previous
         // On the near shore the fox is left, the bridge ahead and the pond
         // to the right. The mountain railway requires the longest pull.
         if(p<low)return when{
@@ -88,7 +91,7 @@ object Town {
         }
         if(p<=high){
             if(abs(x)>2.42)return if(x<0)TREE else SNOW
-            return if(close < if(previous==near).482 else .427)near else EAVES+near
+            return if(close < if(previous==near).482 else .454)near else EAVES+near
         }
         if(x< -1.51)return TREE
         if(x>1.51)return CLOCK

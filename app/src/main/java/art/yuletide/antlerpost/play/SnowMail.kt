@@ -299,7 +299,7 @@ internal class SnowMail(private val p:Post){
                     val next=(0..5).first{!garland.has(it)}
                     p.sound("flutter",Garland.sock*Town.WORLD,.447,1.272)
                     p.sound("glass",Garland.hook[next]*Town.WORLD,.361,1.26)
-                    say(14,if(garland.count==0)"敲对左右，朋友会送你一件挂饰。" else WinterPost.animals[next]+"在等你。点桌沿下发亮的小星星。")
+                    say(14,if(garland.count==0)"敲对左右，朋友会送你一件挂饰。" else WinterPost.animals[next]+"在等你。碰一下桌沿的名字。")
                 }
             }else if(i!=null && i in 0..5){
                 front=false
@@ -379,7 +379,7 @@ internal class SnowMail(private val p:Post){
                 2->when(garland.count){
                     6->"碰红袜子，听屋顶音乐会"
                     0->"敲对左右，朋友会送你小礼物"
-                    else->"挂好 "+garland.count+" / 6　点空星星，听下一封"
+                    else->"收到 "+garland.count+" / 6　点空星星，听下一封"
                 }
                 else->if(garland.count==0)"点羽毛笔，听刚才的几声" else "双击收到的信，重听小节"
             }
@@ -390,9 +390,9 @@ internal class SnowMail(private val p:Post){
             Step.YOURS->{
                 val side=if(focusSide==0)"左" else "右"
                 when{
-                    focusSide>=0&&back->"试试"+side+"边的信封，随你弹"
+                    focusSide>=0&&back->"碰一下"+side+"铃，回一声"
                     focusSide>=0->"试试"+side+"铃，也能自己编"
-                    else->(if(back)"点两边的信封 " else "敲左右铃回信 ")+answer.length+" / "+call.tune.length
+                    else->(if(back)"敲左右铃回信 " else "敲左右铃回信 ")+answer.length+" / "+call.tune.length
                 }
             }
             Step.DUET->if(garland.awarded)garland.result else "听，"+sender+"在回你的歌"

@@ -12,14 +12,19 @@ android {
         applicationId = "art.yuletide.antlerpost"
         minSdk = 35
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.14.1"
+        versionCode = 17
+        versionName = "0.16.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
     }
 
     buildTypes {
+        debug {
+            // A separate install keeps the store build and its album untouched.
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

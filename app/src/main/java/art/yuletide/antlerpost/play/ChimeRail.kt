@@ -135,8 +135,8 @@ class ChimeRail(private val post:Post) {
             val kick=pulse(age,.277)
             val w=.0021*sin(2.715*t+k*.832)
             val wave=sin(22.0*age)*kick
-            val scale=(.936+.102*amplitude+.109*kick)*(if(pulling).804 else 1.0)
-            val p=V(s*(.149+.0617*j),-.234+.008*j-.0017*j*j+w,-.518-.009*j)
+            val scale=Post.BOARD*(.936+.102*amplitude+.109*kick)*(if(pulling).804 else 1.0)
+            val p=V(s*(.149+.0617*j),-.234+.008*j-.0017*j*j+w,-.518-.009*j)*Post.BOARD
             val roll=when(i){
                 0 -> .091*sin(2.78*t)+.195*wave
                 1 -> .162*sin(1.87*t)+.228*kick

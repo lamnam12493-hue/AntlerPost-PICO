@@ -8,11 +8,13 @@ import art.yuletide.antlerpost.play.Town.homes
 enum class Phase { READY, PULL, ASSIST, FLY, LAND, THANKS, GIFT, OPEN, TREE }
 class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     companion object {
-        const val HAND=.773
+        // Move the board, its collision surfaces and its moving parts together.
+        const val BOARD=.818
+        const val HAND=.773*BOARD
         private val route=intArrayOf(2,1,3,5,7,4,0,6)
-        val home=V(0.0,-.199,-.593)
-        val deer=V(0.0,-.313,-.608)
-        val received=V(0.0,-.164,-.565)
+        val home=V(0.0,-.166,-.474)
+        val deer=V(0.0,-.313,-.608)*BOARD
+        val received=V(0.0,-.147,-.451)
     }
     val toys=mutableListOf<Toy>()
     internal fun item(name:String,mesh:String=name,parent:String="")=
@@ -71,12 +73,27 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     private val snowman=item("postman")
     private val flakes=List(4){item("snowfall"+it,"snow")}
     private val locator=item("locator","mark")
+    private val rim=item("fingerBow","mark")
+    private val contactSpark=List(6){item("fingerKnot$it",if(it%2==0)"glintAmber" else "spark")}
+    private val lockHalo=item("chimneyCrown","mark")
+    private val lockStar=item("chimneyStar","glintAmber")
+    private var lockTime=-3.0
+    var nearParcel=false
+        internal set
+    var trackingAllowed=true
+    var handAvailable=false
+        internal set
+    var lostAt=-5.0
+        internal set
+    var blockedAt=-5.0
+        internal set
+    val nearPause get()=time-lostAt<1.35
     private val wave=item("wave","mark")
     private val spruce=item("spruce")
     private val firGlow=item("glareFir")
     private val iceMarker=item("rink","auraOrb3")
     private val pile=item("driftPile")
-    private val gooseneck=item("fingerBridge")
+    private val gooseneck=item("fingerBridge").apply {size=scale(BOARD)}
     val ride=SnowRoute(this)
     val rail=ChimeRail(this)
     internal val signature=Signature(this)
@@ -87,6 +104,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
     private val residents=Neighbours(this,railway)
     internal val starGuide=StoryStar(this)
     internal val mail=SnowMail(this)
+    internal val keepsakes=SleighKeepsakes(this,sled)
     private val guests=GuestBand(this)
     private val chimes=Chimes(this)
     private val charms=Enchantment(this)
@@ -242,10 +260,10 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         bonusTimes.fill(-32.0);discovered.fill(false);roofIndex=-1;repeated=false
         frost=-10.0;cheer=-10.0;recoil=-10.0;fling=-10.0;replay=-40.0;lastBell=-1.0
         melody=-1;ride.reset();rail.reset();signature.clear();skyScore.reset();lighting.reset();choir.reset();railway.reset();charms.clear();lastLockTone=-2.0
-        effort=0.0;draw=Z;reach=Z;target=-1;picked=-1;misses=0;sent=0
+        nearParcel=false;lostAt=-5.0;blockedAt=-5.0;effort=0.0;draw=Z;reach=Z;target=-1;picked=-1;misses=0;sent=0
         lastStep=0;lastLock=-1;acting.reload(true);go(Phase.READY);drawScene()
     }
-    fun tap(key:String="parcel"){
+    fun tap(key:String="parcel",alreadyGripped:Boolean=false){
         if(key=="reset"){reset();return}
         if(mail.input(key))return
         if(key=="letterStar"){
@@ -284,7 +302,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
                 }
                 if(!Town.valid(i)&&key!="parcel")return
                 picked=if(Town.valid(i))i else assistTarget
-                acting.grasp();ride.ready();target=picked;draw=Z;reach=Z;stretch=Z;tracking=false;cue("pluck");go(Phase.ASSIST)
+                acting.grasp();ride.ready();target=picked;draw=Z;reach=Z;stretch=Z;tracking=false;if(!alreadyGripped)cue("pluck");go(Phase.ASSIST)
             }
             Phase.GIFT->if(key=="reply"||key=="replyLid"||key=="parcel")open()
             Phase.TREE->when{
@@ -320,7 +338,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
             }
             Phase.TREE->{
                 val p=(treePick?:return)+delta
-                val z=p.z.coerceIn(-1.055,-.461)
+                val z=p.z.coerceIn(-1.055,-.388)
                 treeAt=V(p.x.coerceIn(-.74,.74),p.y.coerceIn(-.56,.31),z)
             }
             else->Unit
@@ -345,7 +363,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         residents.chosenBird=0
         acting.grasp();ride.ready();go(Phase.PULL);draw=Z;reach=Z;stretch=Z;tracking=false;aim=0.0;effort=0.0;target=-1;lastLock=-1;lastStep=0
         starGuide.aim(-1)
-        cue("pluck",home,.7,.91);return true
+        cue("pluck",home,.86,1.07);return true
     }
     /** Pull back to reach the raised row, sideways to change column. */
     fun pull(delta:V){
@@ -358,13 +376,19 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         val step=(effort/.040).toInt().coerceIn(0,5)
         if(step>lastStep && time-lastBell>.088){cue("tight",home+reach,.38,1+step*.087);lastBell=time}
         lastStep=step
-        if(lastLock!=target)starGuide.aim(target)
+        if(lastLock!=target){starGuide.aim(target);lockTime=time}
         if(lastLock!=target && target in 0 until COUNT&&time-lastLockTone>.104){
             lastLockTone=time;cue("lock",mouths[target],.31,.78+target*.059)
         }
         lastLock=target
     }
-    private fun charge(d:V)=max(.225*abs(d.x),max(0.0,-d.y)+max(.0,d.z)*.96)
+    private fun charge(d:V):Double {
+        // A seated hand traces an arc. Count the dominant direction once,
+        // retaining a little of the other axis for long deliberate pulls.
+        val down=max(.0,-d.y)
+        val back=max(.0,d.z)*.87
+        return max(.225*abs(d.x),max(down,back)+.14*min(down,back))
+    }
     private fun pocket(d:V):V{
         // A supple band follows the first centimetres, then resists increasingly.
         val back=max(.0,-d.y)+max(.0,d.z)*.764
@@ -601,7 +625,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         val deerPos=deer+V(lean+.006*turning+.021*sense*wonder,.0041*micro-stretchY+.013*jiggle-.014*nod-.0102*weight+.0052*acting.curious+acting.rise,.006*noseTap-.014*wonder)
         little.pose(deerPos,spin(-.344-.071*nod-.093*jiggle+.097*duck+.113*weight-.105*acting.curious+acting.chin,
             gaze, .043*sin(t*1.1)+.184*noseTap+.053*turning-.091*jiggle-.89*acting.bend+.093*weight+acting.headTilt),HAND)
-        sled.pose(V(.347*acting.bend,-.3779+.005*micro+.008*jiggle-.004*weight,-.613),spin(-.109,.019*sin(t*1.19),.009*sin(t*1.47)),HAND)
+        sled.pose(V(.347*acting.bend,-.3779*BOARD+.005*micro+.008*jiggle-.004*weight,-.613*BOARD),spin(-.109,.019*sin(t*1.19),.009*sin(t*1.47)),HAND)
         val salute=(phase==Phase.THANKS||phase==Phase.GIFT||phase==Phase.OPEN||phase==Phase.TREE)
         for(i in twinkles.indices){
             val a=i*2.399+t*.48
@@ -649,7 +673,29 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         val vanish=if(flying)1-smooth((fn-.80)/.225) else 1.0
         val giftRot=if(flying)spin(-.21+.26*fn, .13+2*PI*fn,.24*sin(2*PI*fn))
             else spin(-.095+.041*sin(t*2.47),.217+.085*sin(t*1.7),-.103*turning-.035*sin(t*2.28)-.144*weight)
-        pack.pose(carry,giftRot,(if(flying).816+.184*smooth(fn*2.0) else .816)*rp*vanish*(1.0+.055*k+.216*pulse(fn,1.0)*(if(flying)1 else 0)),rest||pulling||flying)
+        val grasp=phase==Phase.PULL
+        val pinch=if(grasp)pulse(age,.174) else .0
+        val armed=grasp || (phase==Phase.GIFT&&held.isNotEmpty())
+        val willing=nearParcel&&(rest||phase==Phase.GIFT)
+        val atHand=if(phase==Phase.GIFT)focus else carry
+        rim.pose(atHand+V(.0,.0,.009),spin(x=-.31,z=t*.65),
+            if(armed)4.32+pinch*1.03 else 5.2+.33*sin(5*t),armed||willing)
+        for(i in contactSpark.indices){
+            val a=PI*i/3+.31*t
+            val r=.037+.033*(age/.225).unit()
+            contactSpark[i].pose(atHand+V(r*cos(a),.91*r*sin(a),.027),
+                spin(z=a),.74*pulse(age,.225),grasp&&age<.225)
+        }
+        val lockedRoof=pulling&&target in 0..7
+        if(lockedRoof){
+            val tip=mouths[target]
+            val face=atan2(ride.origin.x-tip.x,ride.origin.z-tip.z)
+            val nod=pulse(t-lockTime,.28)
+            val dist=(tip-ride.origin).length().coerceIn(1.4,3.6)
+            lockHalo.pose(tip+V(.0,.012,.002),spin(x=-1.23,y=face),(.030+.007*nod)*dist/.011)
+            lockStar.pose(tip+V(.0,.054*dist,.0),spin(y=face,z=.21*sin(5*t)),(.73+.32*nod)*dist)
+        }else{lockHalo.shown=false;lockStar.shown=false}
+        pack.pose(carry,giftRot,(if(flying).816+.184*smooth(fn*2.0) else .816)*rp*vanish*(1-.099*pinch+.053*(if(grasp)pulse(age-.121,.151) else .0))*(1.0+.055*k+.216*pulse(fn,1.0)*(if(flying)1 else 0)),rest||pulling||flying)
         if(flying){
             val gain=(power/.169).unit()
             val energy=Resonance.read(Resonance.effects.getValue("send"),age)
@@ -752,7 +798,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         val settling=if(flyBack)homecoming.squeeze else if(wrapping)-.241*pulse(age,.151) else .0
         val stay=received+V(0.0,.003*cos(t*2.6)-.019*settling,.007*settling)
         val destinationSide=if((order.firstOrNull()?:2) in listOf(0,1,5))-1.0 else 1.0
-        val side=V(.535*destinationSide,-.237+.003*sin(t*1.6),-.705)
+        val side=V(.332*destinationSide,-.202+.003*sin(t*1.6),-.488)
         val p=if(flyBack)arc(Homecoming.high,stay,delivery,.069)
             else if(isTree)treeAt?:stay.mix(side,smooth((age-.26)/1.19)) else stay
         val revolve=if(flyBack)-1.18*(1-delivery)-.329*sin(PI*2*delivery) else .089*sin(t*1.36)
@@ -768,7 +814,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         topper.pose(V(0.0,.194,0.0),spin(y=.42*sin(2*t),z=.07*sin(3*t)),(1.02+.22*pulse(t-replay-11.0,.71))*(if(opening)pop((age-.359)/.318) else 1.0))
         val mark=if(isTree)bonus.p+V(0.0,.113,0.0) else if(wrapping)bonus.p else carry
         val markT=(t%3.38)/3.38
-        locator.pose(mark+V(0.0,.002,-.008),spin(-.19),5.41+2.16*markT,markT<.39&&(wrapping||rest&&sent==0)&&held.isEmpty())
+        locator.pose(mark+V(0.0,.002,-.008),spin(-.19),5.41+2.16*markT,markT<.39&&(wrapping||rest&&sent==0)&&held.isEmpty()&&!nearParcel)
         for(i in tags.indices){
             val slot=order.indexOf(i).coerceAtLeast(0)
             val row=if(slot<4)0 else if(slot<7)1 else 2
@@ -781,6 +827,7 @@ class Post(val sound:(String,V,Double,Double)->Unit={_,_,_,_->}){
         }
         starGuide.paint()
         mail.paint()
+        keepsakes.paint()
         scenery(beat)
         val st=time-frost
         pile.pose(Town.snow,spin(y=-.321),1.0-smooth(st/.129)+smooth((st-2.682)/.483))

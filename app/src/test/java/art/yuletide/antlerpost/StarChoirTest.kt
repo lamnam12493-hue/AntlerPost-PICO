@@ -44,7 +44,7 @@ class StarChoirTest {
             assertTrue(-key.p.z in .58..(-from.z))
             assertFalse(p.rail.pluck(i))
             p.pass(.43)
-            assertTrue(-key.p.z in .50.. .55)
+            assertTrue(-key.p.z in .40.. .46)
             assertTrue(p.model("railCradle$i").shown)
             assertTrue(p.rail.pluck(i))
             p.pass(2.39)

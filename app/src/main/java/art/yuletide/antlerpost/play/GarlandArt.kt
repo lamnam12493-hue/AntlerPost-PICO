@@ -14,7 +14,7 @@ internal class GarlandArt(private val p:Post,private val m:SnowMail) {
     private val halo=make("Wreath","auraOrb0")
     private val bows=listOf(0,1,3).mapIndexed{j,i->make("Bow$j",if(j==1)"baubleBow" else "berryBow","ledgerBox$i")}
     private val empty=List(6){make("Empty$it","waitingHook")}
-    private val goods=List(6){make("Token$it","bauble$it")}
+    private val goods=List(6){make("Token$it","glintAmber")}
     private val gold=List(6){make("Gold$it","laceStar")}
     private val warm=List(6){make("Warm$it","auraOrb0")}
     private val twinkle=List(6){make("Twinkle$it","glintAmber")}
@@ -59,8 +59,9 @@ internal class GarlandArt(private val p:Post,private val m:SnowMail) {
             val pos=pin+V(-.022*sin(angle),.006*wave+.021*(1-cos(angle)),-.002-.016*wave)
             val base=back*spin(.19,.075*sin(t+i),angle)
             val glow=if(g.sings(i)).711+.218*sin(t*2.93+i) else .0
+            // Keep a small rhythm medal on the desk. The actual prize waits in reach.
             val show=g.has(i)
-            empty[i].pose(pos,base,1.078+.29*wave,!show||chosen&&settle<.91)
+            empty[i].pose(pos,base,1.078+.29*wave,true)
             var at=pos
             var q=base
             var size=1.181+.264*wave
@@ -80,9 +81,9 @@ internal class GarlandArt(private val p:Post,private val m:SnowMail) {
             }
             val cap=at+q*V(.0129,.0163,.0092)*size
             val star=if(chosen&&g.upgrade)pop((lift-.328)/.361) else 1.0
-            goods[i].pose(at,q,size,show)
-            gold[i].pose(cap,q*spin(z=.123*cos(t*3.6)),.946*size*star,g.sings(i))
-            warm[i].pose(at+q*V(.0,.0,-.011)*size,q,gleam)
+            goods[i].pose(at,q,size*.79,show)
+            gold[i].pose(cap,q*spin(z=.123*cos(t*3.6)),.946*size*star,g.sings(i)&&show)
+            warm[i].pose(at+q*V(.0,.0,-.011)*size,q,gleam,show||wave>.0)
             val glimmer=if(chosen)max(.204,pulse((lift+.033)%1.043,.749)) else max(.776*wave,if(show)pulse((t+i*1.173)%6.71,.754) else .0)
             twinkle[i].pose(cap+q*V(.0,.002,.008)*size,q*spin(z=t*2.14),.599*glimmer*size)
         }

@@ -48,6 +48,11 @@ internal class Chamber(private val samples:Map<String,Take>){
         const val BLOCK=384
     }
     private class Part(val start:Long, val play:Cue, val take:Take){
+        // Keep a hand-sized sound attached to the sled. A distant echo may
+        // reuse the same instrument, so an instrument name alone is insufficient.
+        val local=play.from.z in -.72..-.19 && (play.key=="glass"||play.key=="strings"||
+            play.key=="pluck"||play.key=="tight"||play.key=="send"||play.key=="runners"||
+            play.key=="stopbell"||play.key.startsWith("railkey"))
         var sample=.0
         val rate=take.rate.toDouble()*play.speed/HZ
         var l=-1f
@@ -96,9 +101,13 @@ internal class Chamber(private val samples:Map<String,Take>){
             val stage=part.play.from
             val p=(if(stage.z<-.8)(stage-listener.ride)*Town.WORLD else stage)-listener.eye
             val r=listener.right
-            val pan=(1.28*(p.x*r.x+p.y*r.y+p.z*r.z)/max(.47,p.length())).coerceIn(-.81,.81)
-            val left=(part.play.volume*sqrt((1-pan)*.5)).toFloat()
-            val right=(part.play.volume*sqrt((1+pan)*.5)).toFloat()
+            val distance=p.length()
+            val lateral=p.x*r.x+p.y*r.y+p.z*r.z
+            val pan=if(part.local)(1.77*lateral/max(.37,distance)).coerceIn(-.84,.84)
+                else (1.28*lateral/max(.47,distance)).coerceIn(-.81,.81)
+            val gain=part.play.volume*if(part.local)(1.14-.19*((distance-.39)/.42).coerceIn(.0,1.0)) else 1.0
+            val left=(gain*sqrt((1-pan)*.5)).toFloat()
+            val right=(gain*sqrt((1+pan)*.5)).toFloat()
             if(part.l<0){part.l=left;part.r=right}
             val dl=(left-part.l)/BLOCK;val dr=(right-part.r)/BLOCK
             val data=part.take.mono

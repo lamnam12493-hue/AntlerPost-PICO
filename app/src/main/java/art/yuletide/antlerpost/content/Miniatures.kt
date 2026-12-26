@@ -151,8 +151,8 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
     val sign=ModelEntity(mesh,paper).apply{
         setName("AntlerPostmark")
         container.addChild(this)
-        pose().position=Vector3(.0f,-.303f,-.442f)
-        pose().scaleVector=Vector3(.634f,.634f,.634f)
+        pose().position=(V(.0,-.303,-.442)*Post.BOARD).pico()
+        pose().scaleVector=scale(.634*Post.BOARD).pico()
         pose().quaternion=spin(x=-.601).pico()
         if(back){
             // Below the hooks and packages, above the two brass pulls.
@@ -167,6 +167,10 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
     private val extra=listOf("松树","大钟","雪地","冰上的小企鹅","刺猬号邮车","星空","屋檐","邮差的帽檐","桥上的雪兔","追毛线的小狐狸","林间的驯鹿","提灯的小白熊","知更鸟")
     private val stories=listOf("松树抖落了金铃铛","咕咕鸟出来报时啦","雪人戴上了礼物帽","小企鹅用冰刀画了一颗心","刺猬号冒出爱心蒸汽","星星划过了小镇","屋檐上的雪滑下来啦","邮差答应了！去邮局拍合影","雪兔蹦出了一串爱心","小狐狸追着毛线转了个圈","驯鹿跳起来摇响颈铃","白熊举起灯笼鞠了个躬","知更鸟在空中唱和")
     private fun hint(p:Post):String {
+        if(p.held.isEmpty()&&!p.ride.moving)p.keepsakes.hint?.let{return it}
+        if(back&&p.atRest&&p.mail.step==SnowMail.Step.QUIET&&p.mail.sinceProp(5)>4.7&&
+            p.mail.selected<0&&!p.mail.studio.posing&&!p.mail.garland.performing&&p.mail.topic<0)
+            return "碰朋友的名字，听一封信"
         if(back||p.mail.active)return p.mail.caption(back)
         val n=p.order.size
         if(p.newPal>=0 && p.sincePal<2.7 && !p.inConcert && p.phase in listOf(Phase.READY,Phase.LAND,Phase.TREE))
@@ -184,13 +188,21 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
             return names[p.rail.last]+"  ·  "+instruments[p.rail.last]+"回应你了"
         }
         if(p.phase==Phase.READY){
-            if(p.ride.moving)return "滑向"+listOf("姜饼弯","松灯坡","鹿角邮站","雪兔桥","冰糖湾")[p.ride.stop+2]
+            if(p.ride.moving)return (if(p.ride.direction>0)"向右滑 · " else "向左滑 · ")+listOf("姜饼弯","松灯坡","鹿角邮站","雪兔桥","冰糖湾")[p.ride.stop+2]
+            if(p.ride.atEdge)return "到站啦，拉另一边的铃回去"
+            if(p.nearPause)return "礼物留在鹿角上，张开手再捏一次"
+            if(p.nearParcel)return "捏住礼盒，往下拉"
+            if(!p.trackingAllowed&&p.order.isEmpty()&&p.time in 2.2..8.0)return "裸手游玩需允许手部追踪"
+            if(p.time-p.blockedAt<1.1)return "先松开手，再靠近礼盒捏一下"
             if(p.ride.sinceRing<1.29)return when(p.ride.motif){
-                1->"雪晶铃 · 试试另一只手"
-                2->"星光铃 · 试试另一只手"
+                1->"拉左铃向左滑，松手出发"
+                2->"拉右铃向右滑，松手出发"
                 else->"双铃合奏 · 落下星星雪"
             }
         }
+        if(p.phase==Phase.PULL&&p.target==-1)return "捏住啦！轻拉近，深拉远"
+        if(p.phase==Phase.PULL&&p.target in 0..7&&p.starGuide.remaining<0)
+            return (if(p.target<5)"前排 · " else "后排 · ")+names[p.target]+" · 松手送达"
         if(p.starGuide.remaining>=0)return p.starGuide.forecast
         return when(p.phase){
             Phase.PULL,Phase.ASSIST,Phase.FLY->when(val i=p.target){
@@ -209,9 +221,9 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
                 p.inConcert&&p.songTime>=Town.cueAt(7) -> "终曲  ·  "+p.finale.title
                 p.inConcert&&p.songTime>=Town.cueAt(4) -> p.finale.title+"  ·  "+instruments[p.singer]
                 p.inConcert||p.lastNote<1.53 -> names[p.singer]+"  ·  "+instruments[p.singer]
-                (p.songTime.toInt()-13)%13 < 6 -> "邮票 "+p.stampCount+"/3  ·  点这里继续送礼"
+                (p.songTime.toInt()-13)%13 < 6 -> "邮票 "+p.stampCount+"/3  ·  碰「续玩」继续送礼"
                 (p.songTime.toInt()-13)%13 < 10 -> "点树重听，碰鼻子从头再来"
-                else -> p.mail.nextSender+"来信了，点「去邮局」听听"
+                else -> p.mail.nextSender+"来信了，碰「邮局」听听"
             }
             else->when{
                 p.lastHit==Town.MAIL && p.mail.studio.printed && (p.phase==Phase.LAND||p.age<1.48)->"邮差把合影贴在了邮包里"
@@ -226,11 +238,11 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
                 n>0&&p.age in 1.12..5.2 &&p.lastHit<8 -> "拨四下鹿角，曲尾听回声"
                 n>0&&p.age in 5.2..8.9 -> if(!p.bestFriends)"点小动物送礼，也能交朋友" else "拨四下鹿角，让小镇记住节奏"
                 n==0||p.age>9 -> when((p.age/4.6).toInt()%5) {
-                    0 ->if(n==0&&p.canResume)"点这里接着上次送" else if(n==0)"点一扇窗，选谁先唱" else "点红礼盒，帮小鹿送礼"
-                    1 ->"下拉红礼盒，松手投向窗户"
+                    0 ->if(n==0&&p.canResume)"碰「接着送」续上一局" else if(n==0)"手靠近礼盒，捏住往下拉" else "点红礼盒，帮小鹿送礼"
+                    1 ->"看准金星，松手投向烟囱"
 
                     2 -> if(n==0)"第一份选领奏，最后一份换结尾" else "向外拉铃，换个位置"
-                    3 -> p.mail.nextSender+"寄来一首歌，点邮牌去听"
+                    3 -> p.mail.nextSender+"寄来一首歌，碰「邮局」去听"
                     else -> "也可以点雪屋，帮小鹿送礼"
                 }
                 else -> "点亮了 "+n+" / 8  ·  碰亮窗重听"
@@ -249,15 +261,15 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
         ink.style=Paint.Style.FILL
         val welcome=label.startsWith("鹿角快递")
         ink.textAlign=Paint.Align.CENTER;ink.typeface=Typeface.DEFAULT_BOLD
-        if(!welcome){
+        if(!welcome&&action.isNotEmpty()){
             c.drawRoundRect(20f,16f,190f,80f,30f,30f,ink)
             c.drawRoundRect(674f,16f,844f,80f,30f,30f,ink)
             ink.color=0xff103149.toInt();ink.textSize=38f
             c.drawText(action,105f,47.5f-(ink.ascent()+ink.descent())*.5f,ink)
             c.drawText(other,759f,47.5f-(ink.ascent()+ink.descent())*.5f,ink)
         }
-        ink.textSize=44f;ink.color=0xfffff3ce.toInt()
-        val maxWidth=if(welcome)755f else 456f
+        ink.textSize=51f;ink.color=0xfffff3ce.toInt()
+        val maxWidth=if(welcome||action.isEmpty())758f else 456f
         val w=ink.measureText(label)
         if(w>maxWidth*1.26f&&!welcome){
             val cut=when{
@@ -284,22 +296,27 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
         }
         show("鹿角快递  ·  三封冬夜来信")
     }
-    fun sync(p:Post,turned:Boolean=false) {
-        val action=when{
-            back && (turned || p.mail.active)->"回雪镇"
-            back -> "拆来信"
-            p.mail.active -> "音乐信"
-            else -> "去邮局"
+    fun sync(p:Post) {
+        val live=p.phase!=Phase.FLY&&p.phase!=Phase.ASSIST &&
+            (back||p.mail.active||p.phase!=Phase.READY||p.age<5.6||(!p.trackingAllowed&&p.time<8)||p.time-p.blockedAt<1.1||p.nearParcel||p.nearPause||
+                p.keepsakes.hint!=null||p.ride.sinceRing<1.4||p.ride.moving||p.rail.age<1.1||p.canResume)
+        if(sign.selfEnabled!=live)sign.enabled=live
+        if(!live)return
+        // A quiet strip of sky, out of the antlers' full swing.
+        // Both surfaces stay in the scene and have no hit shape.
+        val at=when {
+            back->V(.0,.017,.735)
+            else->V(-.067,.331,-1.076)
         }
-        val other=when{
-            !back->"收藏"
-            p.mail.active->"回信桌"
-            p.mail.selected>=0 && (!p.mail.studio.invited||p.mail.studio.printed)->if(p.lit[p.mail.selected])"重听" else "送这家"
-            p.mail.studio.picture>0 && (!p.mail.studio.invited||p.mail.studio.printed)->"看合影"
-            else->"拍照"
+        if(at!=captionAt){
+            sign.pose().position=at.pico()
+            sign.pose().quaternion=spin(x=if(back)-.048 else .295,y=if(back)PI else atan2(-at.x,-at.z)).pico()
+            sign.pose().scaleVector=scale(if(back).81 else 1.13).pico()
+            captionAt=at
         }
-        show(hint(p),action,other)
+        show(hint(p))
     }
+    private var captionAt:V?=null
     private fun show(text:String,action:String="",other:String=""){
         val key=action+other+text
         if(key==current)return
@@ -317,4 +334,57 @@ internal class Postmark(container:Entity,private val back:Boolean=false){
         runCatching{mesh.close()}
         runCatching{paper.close()}
     }
+}
+
+/** Each key owns its contact surface. The small downward travel is visual,
+ * not a moving hit box. The board between keys is always empty. */
+internal class EnamelKey(root:Entity,private val i:Int){
+    private val paper=enamel(true)
+    private val mesh=MeshResource.createWithMeshModel(MeshModel(
+        listOf(Vector3(-.036f,-.018f,0f),Vector3(.036f,-.018f,0f),Vector3(.036f,.018f,0f),Vector3(-.036f,.018f,0f)),
+        listOf(0,1,2,0,2,3),uv0=listOf(Vector2(0f,0f),Vector2(1f,0f),Vector2(1f,1f),Vector2(0f,1f))
+    ),name="SledKey$i")
+    val key=Entity().also {
+        root.addChild(it);it.pose().position=DeckKeys.centers[i].pico();it.pose().quaternion=DeckKeys.orientation(i).pico()
+    }
+    private val front=ModelEntity(mesh,paper).also{
+        if(i>=8)it.pose().scaleVector=Vector3(.776f,.87f,1f)
+        key.addChild(it)
+    }
+    private val labels=mutableMapOf<String,TextureResource>()
+    private var current=""
+    private var last=-1
+    private fun stamp(text:String):TextureResource {
+        val b=Bitmap.createBitmap(256,128,Bitmap.Config.ARGB_8888)
+        val c=Canvas(b);val ink=Paint(Paint.ANTI_ALIAS_FLAG)
+        ink.color=0xff562a24.toInt();c.drawRoundRect(5f,10f,251f,126f,52f,52f,ink)
+        ink.shader=LinearGradient(0f,0f,0f,114f,0xfffff1c2.toInt(),0xffd48b38.toInt(),Shader.TileMode.CLAMP)
+        c.drawRoundRect(5f,3f,251f,115f,51f,51f,ink)
+        ink.shader=null
+        ink.color=when(i){0,3,6->0xff0a5857.toInt();2,5,7->0xff923843.toInt();else->0xff183d5a.toInt()}
+        c.drawRoundRect(14f,11f,242f,106f,44f,44f,ink)
+        ink.color=0xffffedbe.toInt();ink.textSize=if(text.length==3)52f else 59f
+        ink.typeface=Typeface.DEFAULT_BOLD;ink.textAlign=Paint.Align.CENTER
+        c.drawText(text,128f,57f-(ink.ascent()+ink.descent())*.5f,ink)
+        return TextureResource.create(b).apply{toGlobal()}
+    }
+    fun sync(p:Post,depth:Double){
+        val visible=DeckKeys.enabled(i,p)
+        if(visible!=key.selfEnabled)key.enabled=visible
+        if(!visible)return
+        val label=when{
+            i==0&&p.mail.active->"回信"
+            i==1&&p.phase==Phase.TREE&&p.atRest->"续玩"
+            i==1&&p.canResume->"接着送"
+            i==4&&p.mail.active->if(p.mail.step==SnowMail.Step.SENT)"下一封" else "再听"
+            i==5&&p.mail.active->"收起"
+            i==5&&p.mail.selected>=0 ->if(p.lit[p.mail.selected])"重听" else "送这家"
+            i==5&&p.mail.studio.picture>0->"合影"
+            else->DeckKeys.words[i]
+        }
+        if(current!=label){paper.setBaseColorTexture(labels.getOrPut(label){stamp(label)});current=label}
+        val d=(depth*16).roundToInt()
+        if(last!=d){front.pose().position=Vector3(0f,0f,-.00046f*d);last=d}
+    }
+    fun close(){labels.values.forEach{runCatching{it.close()}};paper.close();mesh.close()}
 }
